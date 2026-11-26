@@ -40,9 +40,11 @@ def _spawn_bg(name: str, fn, *args, **kwargs) -> dict:
         finally:
             with _bg_lock:
                 _bg_running.discard(name)
-            # 后台任务结束 → 清一次页面查询缓存(用户 2026-10 口径)
+            # 后台任务结束 → 清一次页面查询缓存，并立刻重建（数据拉新完触发一次更新）
             try:
                 cache.invalidate()
+                from ..services import warm_service
+                warm_service.request_warm(reason=f"bg:{name}")
             except Exception:  # noqa: BLE001
                 pass
 
@@ -199,6 +201,50 @@ def invalidate_cache(pattern: Optional[str] = Query(None, description="可选模
     """手动使缓存失效。数据采集/rollup 后自动调用; 此端点用于管理员手动清缓存。"""
     n = cache.invalidate(pattern)
     return ok({"cleared": n, "remaining": cache.size()})
+
+
+# ---------------- 每小时预热 / 荣誉字段（2026-11-11 用户要求） ----------------
+@router.get("/warm/status")
+def warm_status():
+    """预热现状：上次何时跑、成功/失败条数、缓存条目数、荣誉与搜索索引规模。"""
+    from ..services import warm_service, honor_service, search_service
+    return ok({"warm": warm_service.status(), "honor": honor_service.status(),
+               "search": search_service.index_status()})
+
+
+@router.post("/warm")
+def warm_now(background: bool = Query(True)):
+    """手动触发一次缓存预热（大屏/总榜/各周周榜/周期列表）。"""
+    from ..services import warm_service
+    if not background:
+        return ok(warm_service.warm_all(reason="manual"))
+    return ok(warm_service.request_warm(reason="manual", throttle=0))
+
+
+@router.post("/honor/rebuild")
+def honor_rebuild(weeks_back: Optional[int] = Query(None), top_n: Optional[int] = Query(None),
+                  keep_n: Optional[int] = Query(None), dry_run: bool = Query(False)):
+    """手动重建荣誉字段（管理员）。首次部署直接触发；换周后每周一自动跑一次。"""
+    from ..services import honor_service
+    try:
+        out = honor_service.rebuild_weekly_honors(weeks_back=weeks_back, top_n=top_n,
+                                                 keep_n=keep_n, dry_run=dry_run)
+        cache.invalidate()
+        return ok(out)
+    except Exception as e:  # noqa: BLE001
+        return fail(str(e))
+
+
+@router.get("/honor/status")
+def honor_status():
+    from ..services import honor_service
+    return ok(honor_service.status())
+
+
+@router.get("/search/status")
+def search_status():
+    from ..services import search_service
+    return ok(search_service.index_status())
 
 
 # ---------------- 调试开关（2026-10 用户要求：便于开发，不仅生产性能） ----------------

@@ -4,10 +4,14 @@
 """
 from typing import Any, Optional, Sequence
 
+import logging
+
 from .. import config as cfg
 from .. import db
 from ..utils import as_int, norm_page, page_result
 from . import pool_service
+
+log = logging.getLogger("ghradar.rank")
 
 # 榜单排序白名单
 _SORT_COLS = {
@@ -51,6 +55,15 @@ def _has_rollup_col(col: str, ttl: float = 300.0) -> bool:
 def _strip_alias(order_sql: str) -> str:
     """子查询外层排序:去掉 r. 前缀(外层别名是 t,内层列已是裸名)。"""
     return order_sql.replace("r.", "")
+
+
+def _attach_honor(rows) -> None:
+    """给榜单行注入「荣誉」（实时总榜/本周/本月 + 历史周榜名次，2026-11-11 用户要求）。"""
+    try:
+        from . import honor_service
+        honor_service.attach(rows)
+    except Exception:  # noqa: BLE001
+        log.warning("荣誉注入失败(榜单仍正常返回)", exc_info=True)
 
 
 def _base_filter(min_stars: Optional[int], max_age_days: Optional[int]) -> tuple[str, list[Any]]:
@@ -108,9 +121,19 @@ def live_rank(period_type: str = "week", metric: str = "gain", period_key: Optio
               q=None, langs=None, license_spdx=None, min_stars=None, exclude_major=None,
               max_age_days=None, sort=None, order="desc", page=1, page_size=100,
               top_n=None) -> dict:
-    """实时榜单。metric ∈ total / gain / gain_index。"""
+    """实时榜单。metric ∈ total / gain / gain_index。
+
+    ★2026-11-11 用户口径：**有关键字时不再按排行榜取数**，改成查基础信息仓库
+    （`search_service`，支持分词 / 近义词 / 模糊匹配），并在每行注入「荣誉」。
+    """
     period_type = (period_type or "week").lower()
     metric = (metric or "gain").lower()
+    if q and str(q).strip():
+        from . import search_service
+        return search_service.search(str(q).strip(), langs=langs, license_spdx=license_spdx,
+                                     min_stars=min_stars, exclude_major=exclude_major,
+                                     sort=sort, order=order, page=page, page_size=page_size,
+                                     top_n=top_n)
     base, params = _base_filter(min_stars, max_age_days)
     extra, eparams = _extra_filters(q, langs, license_spdx, exclude_major)
     where = [base] + extra
@@ -166,6 +189,7 @@ def live_rank(period_type: str = "week", metric: str = "gain", period_key: Optio
     if top_n:
         rows = db.query_all(f"SELECT * FROM ({agg}) t ORDER BY {_strip_alias(order_sql)} LIMIT %s",
                             params + [as_int(top_n)])
+        _attach_honor(rows)
         return page_result(rows, len(rows), 1, as_int(top_n, 1))
 
     total = db.query_scalar(f"SELECT count(*) FROM ({agg}) t", params) or 0
@@ -173,6 +197,7 @@ def live_rank(period_type: str = "week", metric: str = "gain", period_key: Optio
     rows = db.query_all(
         f"SELECT * FROM ({agg}) t ORDER BY {_strip_alias(order_sql)} OFFSET %s LIMIT %s",
         params + [(p - 1) * size, size])
+    _attach_honor(rows)
     res = page_result(rows, total, p, size)
     res.update({
         "metric": metric,

@@ -22,6 +22,12 @@ log = logging.getLogger("ghradar.scheduler")
 #   只是这些任务不执行或立即跳过, 不报错、不刷屏, 由页面顶栏提示去配 token。
 TOKEN_TASKS = ("collect_detail", "collect_history", "backfill")
 
+# 「会改动页面数据」的任务：只有它们收尾才清缓存并重建预热。
+# ⚠️ 2026-11-11 实测踩坑：watch_check 每 600s 跑一次，原先"任何任务结束都清缓存"
+#    导致每小时预热的结果每 10 分钟就被打掉 → 缓存永远 MISS。这里必须白名单化。
+CACHE_DIRTY_TASKS = ("collect_detail", "collect_history", "rollup", "daily_rank",
+                     "weekly_rank", "backfill", "weekly_honor")
+
 
 def _naive_local(dt: Optional[datetime]) -> Optional[datetime]:
     """把 DB(timestamptz) 返回的感知时间转成本地 naive, 与 datetime.now() 同型可减。"""
@@ -73,6 +79,14 @@ class Scheduler:
             {"name": "daily_rank", "desc": "每日刷新 周榜/月榜/总榜 三榜快照",
              "period": "每天 " + cfg.WEEKLY_RANK_AT, "runner": self._daily_rank},
             {"name": "backfill", "desc": "缺口补全", "period": "每 86400s", "runner": self._backfill},
+            # ★2026-11-11 用户要求：每小时把「大屏 + 总榜 + 各周周榜 + 周期列表」重新算一遍
+            # 并写入内存缓存；前端因此不再自己轮询刷新（首页刷新机制已删除）。
+            {"name": "warm_cache", "desc": "每小时预热页面缓存(大屏/总榜/周榜)",
+             "period": "每 " + str(cfg.CACHE_WARM_INTERVAL_S) + "s", "runner": self._warm_cache},
+            # ★2026-11-11 用户要求：每周更新时把「刚封榜的那周」名次写进荣誉字段；
+            # 首次（库里一条都没有）由预热直接触发。
+            {"name": "weekly_honor", "desc": "封榜周榜 → 写入荣誉字段",
+             "period": "每周一 " + cfg.WEEKLY_RANK_AT, "runner": self._weekly_honor},
             # daily_ch_increment 已删(2026-10 用户定): ClickHouse 是第二套源, 与官方
             # stargazers/history 混写同一张 gh_repo_star_daily, 是「多套数据混用」的来源之一。
         ]
@@ -100,7 +114,10 @@ class Scheduler:
         # last_run 本来就只在内存、重启即丢, 这里按各自间隔回拨成「已到期」,
         # 让任务在启动后的后续 tick 正常补跑; 跨重启的持久化由 _log_run 写 gh_job_log 完成。
         now = datetime.now()
-        interval = {"collect_history": 3600, "watch_check": 600}
+        interval = {"collect_history": 3600, "watch_check": 600,
+                    # 启动时已由 lifespan 触发一次 boot 预热，这里按预热周期回拨，
+                    # 避免重启后又立刻重复预热一遍（2026-11-11）
+                    "warm_cache": max(60, int(cfg.CACHE_WARM_INTERVAL_S))}
         for t in self.tasks:
             name = t["name"]
             try:
@@ -164,6 +181,13 @@ class Scheduler:
             return self._every(last, now, 600)
         if name == "collect_history":
             return self._every(last, now, 3600)
+        if name == "warm_cache":
+            # 预热周期（用户要求「每小时缓存下最新的」）
+            return self._every(last, now, max(60, int(cfg.CACHE_WARM_INTERVAL_S)))
+        if name == "weekly_honor":
+            if now.weekday() != 0:      # 周一（本周榜单封榜后回填荣誉）
+                return False
+            return self._at_daily(last, now, cfg.WEEKLY_RANK_AT)
         # collect_detail / rollup / ai_summary / backfill:每 86400s
         return self._every(last, now, 86400)
 
@@ -194,10 +218,13 @@ class Scheduler:
             self._running.add(name)
 
         def wrap() -> None:
+            worked = False
             try:
                 res = runner()
                 self.last_result[name] = "ok" if not (isinstance(res, dict) and res.get("failed")) else "partial"
                 self._last_stats[name] = res if isinstance(res, dict) else {}
+                # 空转（skipped）不算数据变动，不必清缓存/重建
+                worked = not (isinstance(res, dict) and res.get("skipped"))
             except Exception as e:  # noqa: BLE001
                 self.last_result[name] = f"failed: {e}"
                 log.error("调度任务 %s 失败: %s", name, e)
@@ -206,11 +233,17 @@ class Scheduler:
                 self._log_run(name, trigger)
                 with self._lock:
                     self._running.discard(name)
-                # 任务结束 → 清一次页面查询缓存(用户 2026-10 口径: 任务跑完清一次即可)
+                # 只有「真正改了页面数据」的任务才清缓存并立刻重建预热：
+                # 用户 2026-11-11 口径「数据全部拉新更新完，触发一次更新」。
                 try:
-                    cache.invalidate()
+                    if name in CACHE_DIRTY_TASKS and worked:
+                        cache.invalidate()
+                        from . import warm_service
+                        warm_service.request_warm(reason=f"job:{name}")
+                    else:
+                        cache.reset_stats()
                 except Exception:  # noqa: BLE001
-                    log.warning("清缓存失败", exc_info=True)
+                    log.warning("清缓存/预热失败", exc_info=True)
 
         threading.Thread(target=wrap, name=f"sched-{name}", daemon=True).start()
         return True
@@ -313,7 +346,7 @@ class Scheduler:
             days = (datetime.now() - last).total_seconds() / 86400
             if days < 1:
                 return {"skipped": True, "reason": f"距上次 {days:.2f} 天,未到 1 天"}
-        return history_collector.collect_history(limit=1000, concurrency=3, refresh_after_days=1)
+        return history_collector.collect_history(limit=2000, concurrency=3, refresh_after_days=1)
 
     def _watch_check(self) -> dict:
         from . import watch_service
@@ -336,6 +369,16 @@ class Scheduler:
     def _backfill(self) -> dict:
         from . import backfill_service
         return backfill_service.run_round()
+
+    def _warm_cache(self) -> dict:
+        """每小时预热（用户要求：数据不刷新，每小时缓存下最新的）。"""
+        from . import warm_service
+        return warm_service.warm_all(reason="schedule")
+
+    def _weekly_honor(self) -> dict:
+        """每周更新触发：把刚封榜的那周名次写进 gh_repo.honor_weeks。"""
+        from . import honor_service
+        return honor_service.refresh_if_due(force=True)
 
 
 scheduler = Scheduler()

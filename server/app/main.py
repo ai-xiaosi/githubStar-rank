@@ -128,6 +128,24 @@ async def lifespan(app: FastAPI):
             scheduler.scheduler.start()
     except Exception:  # noqa: BLE001
         log.warning("调度器启动失败", exc_info=True)
+    # ★2026-11-11 用户要求：首次部署「直接触发」荣誉回填 + 预热一次
+    # （后台线程，不阻塞启动；预热内部打自己的 HTTP，所以放到 yield 之前一小段延迟）
+    try:
+        from .services import warm_service
+        if cfg.CACHE_WARM_ENABLED:
+
+            def _boot_warm() -> None:
+                import time as _t
+                _t.sleep(6)          # 等 uvicorn 完成绑定端口
+                try:
+                    warm_service.warm_all(reason="boot")
+                except Exception:  # noqa: BLE001
+                    log.warning("启动预热失败", exc_info=True)
+
+            import threading as _th
+            _th.Thread(target=_boot_warm, name="boot-warm", daemon=True).start()
+    except Exception:  # noqa: BLE001
+        log.warning("启动预热调度失败", exc_info=True)
     yield
     log.info("正在关闭…")
     try:
@@ -244,6 +262,11 @@ async def rate_limit_guard(request: Request, call_next):
     if not cfg.RATE_LIMIT_ENABLED or not rt.rate_limit_enabled():
         return await call_next(request)
     path = request.url.path
+    # 内部预热请求（warm_service 自己打自己）豁免限流：
+    # 远端无法伪造本机回环地址，且请求必须带内部标记头。
+    if (request.headers.get("x-cache-warm") == "1"
+            and request.client and request.client.host in ("127.0.0.1", "::1", "localhost")):
+        return await call_next(request)
     if path.startswith("/api/"):
         # 管理员不受限流约束（用户 2026-10 要求：「管理员禁止限流」）——
         # 只有普通访客/爬虫才被限，避免管理员调参/压测/连续点按被自己挡住。

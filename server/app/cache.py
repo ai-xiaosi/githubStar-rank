@@ -116,11 +116,15 @@ def _defaults_of(func) -> dict:
     return out
 
 
-def cached(ttl: int | None = None, cond_ttl: int | None = None):
+def cached(ttl: int | None = None, cond_ttl: int | None = None, cond_when=None):
     """TTL 缓存装饰器。
 
-    ttl      「无条件/默认视图」缓存秒数；None 取 cfg.CACHE_TTL_DEFAULT（10 分钟）
-    cond_ttl 「带条件查询」缓存秒数；None 取 cfg.CACHE_TTL_COND（2 分钟）
+    ttl      「无条件/默认视图」缓存秒数；None 取 cfg.CACHE_TTL_DEFAULT（1 小时）
+    cond_ttl 「带条件查询」缓存秒数；None 取 cfg.CACHE_TTL_COND（5 分钟）
+    cond_when 自定义「算不算带条件」判定：`callable(kwargs) -> bool`。
+              不传时按「任一入参偏离默认值」自动判定；
+              榜单类接口传 `lambda kw: bool(kw.get('q'))` —— 用户 2026-11-11 口径：
+              总榜/周榜/倒序分页都走小时级缓存，只有输入关键字才走短缓存。
 
     运行时开关：`debug.cache_enabled=false` 时**直通**（不读不写缓存，便于开发看最新数据）。
     """
@@ -151,7 +155,13 @@ def cached(ttl: int | None = None, cond_ttl: int | None = None):
 
             # 带条件查询 → 短 TTL
             use_ttl = base_ttl
-            if cond != base_ttl and defaults:
+            if cond_when is not None:
+                try:
+                    if cond_when(kwargs):
+                        use_ttl = cond
+                except Exception:  # noqa: BLE001
+                    use_ttl = cond      # 判定函数出错时保守走短 TTL
+            elif cond != base_ttl and defaults:
                 for name, val in kwargs.items():
                     if name in defaults and val != defaults[name]:
                         use_ttl = cond

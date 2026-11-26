@@ -81,17 +81,46 @@ ANTI_SCRAPE_BLOCK_UA = _bool("GH_ANTI_SCRAPE_BLOCK_UA", True)
 ANTI_SCRAPE_CRAWL_DELAY = _int("GH_ANTI_SCRAPE_CRAWL_DELAY", 10)
 
 # ---------------- 缓存（TTL 秒，0=不缓存） ----------------
-# 用户 2026-10 口径：
-#   - 「无条件 / 默认视图」的查询 —— 所有接口统一缓存 **10 分钟**；
-#   - 「带条件」的查询（任何入参偏离默认值，如 q=、langs=、min_stars=、period_key=、page=2）—— 缓存 **2 分钟**；
-#   - 触发型任务(采集/rollup/榜单快照)执行结束时自动清一次缓存(见 job_service / scheduler)；
-#   - 管理员顶栏「清理缓存」按钮可随时手动清。
-CACHE_TTL_DEFAULT = _int("GH_CACHE_TTL_DEFAULT", 600)   # 无条件下默认视图 10 分钟
-CACHE_TTL_COND = _int("GH_CACHE_TTL_COND", 120)         # 带条件查询 2 分钟
+# ★2026-11-11 用户重定（逐字）：「我的数据不需要刷新，每小时缓存下最新的」
+#   「榜单查询，默认总榜，周榜，倒序分页也走缓存」「输入查询的关键字才触发其他的」
+#   - 「无条件 / 默认视图」= 1 小时（与后台预热周期一致，用户看到的就是每小时那份）；
+#   - 「带条件」查询（q=、langs=、min_stars=、period_key=、page=2…）= 5 分钟兜底；
+#   - 预热：`warm_service` 每小时主动把大屏 / 总榜 / 各周周榜 / 周期列表写进缓存，
+#     所以默认视图的 TTL 只要 ≥ 预热周期，用户永远命中预热好的那份；
+#   - 触发型任务(采集/rollup/榜单快照)执行结束时自动清一次缓存并**立刻重新预热**
+#     （用户口径：「数据全部拉新更新完，触发一次更新」）。
+CACHE_TTL_DEFAULT = _int("GH_CACHE_TTL_DEFAULT", 3600)  # 默认视图 1 小时
+CACHE_TTL_COND = _int("GH_CACHE_TTL_COND", 300)          # 带条件查询 5 分钟
 # 兼容旧名（各处装饰器已统一为 @cache.cached()，取上面两个默认值）
 CACHE_TTL_STATS = CACHE_TTL_DEFAULT
 CACHE_TTL_META = CACHE_TTL_DEFAULT
 CACHE_TTL_RANKS = CACHE_TTL_DEFAULT
+
+# ---------------- 每小时预热（2026-11-11 用户要求） ----------------
+# 大屏 + 总榜 + 各周周榜 + 周期列表 由后台线程每小时重算一次并写入内存缓存，
+# 前端不再自己轮询刷新（首页刷新机制已删除）。采集任务结束会额外触发一次。
+CACHE_WARM_ENABLED = _bool("GH_CACHE_WARM_ENABLED", True)
+CACHE_WARM_INTERVAL_S = _int("GH_CACHE_WARM_INTERVAL_S", 3600)  # 预热周期
+CACHE_WARM_PAGES = _int("GH_CACHE_WARM_PAGES", 3)               # 预热榜单前 N 页(100/页)
+CACHE_WARM_WEEKS = _int("GH_CACHE_WARM_WEEKS", 12)              # 预热最近 N 周周榜
+CACHE_WARM_TIMEOUT_S = _int("GH_CACHE_WARM_TIMEOUT_S", 120)     # 单条预热请求超时
+
+# ---------------- 荣誉字段（2026-11-11 用户要求） ----------------
+# 格式：总榜-top-10086 / 26年30周-top-21（英文逗号分隔）
+#   总榜 / 本周 / 本月 恒为实时名次（内存索引，随预热刷新），**不入库**；
+#   历史已封周榜名次写入 gh_repo.honor_weeks。
+HONOR_ENABLED = _bool("GH_HONOR_ENABLED", True)
+HONOR_TOP_N = _int("GH_HONOR_TOP_N", 500)        # 只有进入某周前 N 名才记荣誉
+HONOR_KEEP_N = _int("GH_HONOR_KEEP_N", 12)       # 每仓最多保留 N 条历史周荣誉
+HONOR_WEEKS_BACK = _int("GH_HONOR_WEEKS_BACK", 26)  # 每次回填最近 N 个已封周
+HONOR_HOT_RANK = _int("GH_HONOR_HOT_RANK", 200)  # 名次 ≤ 该值 → 前端加粗标红
+
+# ---------------- 关键字搜索（2026-11-11 用户要求） ----------------
+# 「不按排行榜查，查整个基础信息仓库」：内存索引（随预热重建）+ SQL 兜底。
+SEARCH_INDEX_ENABLED = _bool("GH_SEARCH_INDEX_ENABLED", True)
+SEARCH_INDEX_MIN_STARS = _int("GH_SEARCH_INDEX_MIN_STARS", 50)  # 0 = 全库
+SEARCH_MAX_CANDIDATES = _int("GH_SEARCH_MAX_CANDIDATES", 20000)
+SEARCH_FUZZY_RATIO = float(os.getenv("GH_SEARCH_FUZZY_RATIO", "0.82"))
 
 # ---------------- IP 频率限制（2026-10 用户要求，默认启用） ----------------
 # 同一 IP：① 同一接口最快 1 次/秒（path 不含 query，不同查询条件算同一接口）；

@@ -55,11 +55,14 @@ def job(name: str, trigger: str = "manual", threads: int = 1, re_raise: bool = F
                 message=(res.get("message") if isinstance(res, dict) else None),
                 stats=(res.get("stats") if isinstance(res, dict) else None) or box.get("stats"))
     finally:
-        # 任务结束(成功或失败) → 清一次页面查询缓存
+        # 任务结束(成功或失败) → 清一次页面查询缓存，再立刻预热一次
+        # （2026-11-11 用户口径：「数据全部拉新更新完，触发一次更新」）
         try:
             cache.invalidate()
+            from . import warm_service
+            warm_service.request_warm(reason=f"job:{name}")
         except Exception:  # noqa: BLE001
-            log.warning("清缓存失败", exc_info=True)
+            log.warning("清缓存/预热失败", exc_info=True)
 
 
 def _finish(job_id: Optional[int], status: str, started: float, total: int = 0,

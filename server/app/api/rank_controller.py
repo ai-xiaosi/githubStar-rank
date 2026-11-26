@@ -17,8 +17,12 @@ from . import schemas as S
 router = APIRouter(prefix="/api", tags=["ranks"])
 
 
+_HOUR = lambda kw: False                    # 恒走小时级缓存（默认视图）
+_KEYWORD = lambda kw: bool(str(kw.get("q") or "").strip())   # 只有关键字才短缓存
+
+
 @router.get("/ranks")
-@cache.cached()
+@cache.cached(cond_when=_KEYWORD)
 def ranks(period_type: str = Query("week"), metric: str = Query("gain"),
           period_key: Optional[str] = None, q: Optional[str] = None, langs: Optional[str] = None,
           license: Optional[str] = None, min_stars: Optional[int] = None,
@@ -37,13 +41,13 @@ def ranks(period_type: str = Query("week"), metric: str = Query("gain"),
 
 
 @router.get("/ranks/periods")
-@cache.cached()
+@cache.cached(cond_when=_HOUR)
 def rank_periods(period_type: str = Query("week"), limit: int = Query(60)):
     return ok(rank_service.list_periods(period_type, limit))
 
 
 @router.get("/ranks/snapshot-periods")
-@cache.cached()
+@cache.cached(cond_when=_HOUR)
 def snapshot_periods(period_type: str = Query("week"), metric: Optional[str] = None,
                      limit: int = Query(100)):
     return ok(rank_service.snapshot_periods(period_type, metric, limit))
@@ -61,7 +65,7 @@ def snapshot_get(period_type: str = Query("week"), period_key: Optional[str] = N
 
 
 @router.get("/ranks/stat-periods")
-@cache.cached()
+@cache.cached(cond_when=_HOUR)
 def stat_periods(period_type: Optional[str] = None, limit: int = Query(100)):
     return ok(rank_service.stat_periods(period_type, limit))
 

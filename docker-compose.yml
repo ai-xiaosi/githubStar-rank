@@ -95,6 +95,9 @@ services:
       GH_LLM_MODEL: ${GH_LLM_MODEL:-}
       GH_LLM_TIMEOUT_S: ${GH_LLM_TIMEOUT_S:-120}
       GH_LLM_MAX_RETRIES: ${GH_LLM_MAX_RETRIES:-2}
+      # 3060 Ollama 配置
+      GH_LLM_3060_BASE_URL: ${GH_LLM_3060_BASE_URL:-}
+      GH_LLM_3060_MODEL: ${GH_LLM_3060_MODEL:-}
 
       # 环境
       TZ: Asia/Shanghai
@@ -111,7 +114,7 @@ services:
     stop_grace_period: 3s
 
     volumes:
-      # 种子/建表脚本(启动钩子要用)
+      # 种子/建表脚本 (启动钩子要用)
       - ./docs/sql:/seed:ro
       # 前端资源挂载 (改动即生效)
       - ./server/web:/app/web:ro
