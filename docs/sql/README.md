@@ -111,3 +111,12 @@ docker run --rm --network <网络> \
 | schema 漏打包 | full 包无 `01-schema.sql`，导入首表就报"表不存在" | 导出后必须把 schema 一起放进包 |
 | `pg_dump` 的 `\restrict` 元命令 | api 的 bootstrap 用 psycopg2 执行 schema 时 `syntax error at or near "\"` | 打包时删掉 `\restrict` / `\unrestrict` 两行；`tools/load_data.py` 增加 `_strip_psql_meta` 兜底 |
 | 派生统计当种子导出 | 新库统计图显示别处的旧数值（9952 的图就是这么坏的） | 派生表默认不导出，改为导入后计算 |
+
+---
+
+## 敏感数据隔离（2026-12 起）
+
+- **只同步结构**：`01-schema.sql` 由 `pg_dump --schema-only` 生成（已剔除 `\restrict` / `\unrestrict` 元命令），纯 DDL、零数据。
+- **不同步数据**：`10-config.sql`（含 `gh_llm_provider.api_key` 等配置密钥）与 `25-watch.sql`（含 webhook / 通知渠道）**已从 Git 索引移除并加入 `.gitignore`**，本地保留供 initdb 使用。
+- **LLM 配置真实来源**：`server/data/llm_config.json`（JSON 为唯一来源，数据库 `gh_llm_*` 表只读镜像），该文件同样不入库。
+- 全新部署：结构性表由 `01-schema.sql` 建好；供应商/模型由首次启动读 `.env.<环境>` 的 `GH_LLM_BASE_URL / GH_LLM_API_KEY / GH_LLM_MODEL` 初始化，或登录「模型与任务」页手工添加。

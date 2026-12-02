@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="/web/img/favicon.svg">
+<title>GITHUB 飙升雷达 · 关注提醒</title>
+<link rel="stylesheet" href="/web/vendor/element-plus.css">
+<link rel="stylesheet" href="/web/css/app.css">
+</head>
+<body>
+<div id="app" v-cloak>
+  <radar-topbar active="watch"></radar-topbar>
+  <div class="wrap wrap-fill">
+    <div v-if="err" class="err-bar">{{ err }}</div>
+
+    <div class="panel">
+      <h3><i class="bar"></i>关注列表（{{ watches.length }}）
+        <span class="more" @click="goRank">去榜单添加 →</span></h3>
+      <!-- 图标卡片: 一行 6 个, 按时间倒序, 可滚动, 悬浮浮起 -->
+      <div class="watch-grid cols6">
+        <el-tooltip v-for="w in watches" :key="w.id || w.full_name"
+                    placement="top" effect="dark" :show-after="120" popper-class="sum-tip">
+          <template #content>
+            <div class="sum-tip-body">
+              <div class="sum-tip-name">{{ w.full_name }}</div>
+              <div class="sum-tip-text">{{ summaryOf(w) }}</div>
+              <div class="sum-tip-meta">
+                {{ w.lang || '未标注' }}<template v-if="w.stars"> · star {{ fmtCompact(w.stars) }}</template>
+                <template v-if="w.repo_updated_at"> · 最后更新 {{ ago(w.repo_updated_at) }}</template>
+              </div>
+            </div>
+          </template>
+          <div class="watch-card" @click="openRepo(w.full_name)">
+            <div class="wc-body">
+              <div class="wc-tag" :class="w.is_major ? 'major' : ''"
+                   v-html="tagHtml(w.full_name)"></div>
+              <div class="wc-sub">{{ w.lang || '未标注' }}<template v-if="w.stars"> · {{ fmtCompact(w.stars) }}</template></div>
+              <div v-if="w.ai_summary || w.summary" class="wc-sum">{{ w.ai_summary || w.summary }}</div>
+            </div>
+            <span class="wc-del" title="取消关注"
+                  @click.stop="del(w)">×</span>
+          </div>
+        </el-tooltip>
+        <div v-if="!watches.length" class="muted center" style="padding:16px;grid-column:1/-1">
+          暂无关注 —— 去「榜单·筛选」点「关注」即可加入</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="/web/vendor/vue.global.prod.js"></script>
+<script src="/web/vendor/element-plus.full.min.js"></script>
+<script src="/web/vendor/echarts.min.js"></script>
+<script src="/web/js/app-common.js"></script>
+<script src="/web/js/watch.js"></script>
+</body>
+</html>

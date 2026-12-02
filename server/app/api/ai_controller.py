@@ -122,9 +122,18 @@ def add_task(req: S.TaskReq):
 @router.put("/tasks/{tid}")
 def update_task(tid: int, req: S.TaskReq):
     try:
-        payload = req.model_dump(exclude_none=True)
+        # exclude_unset：显式传 null 也要落库，否则「清空绑定模型=跟随默认」保存不生效
+        payload = req.model_dump(exclude_unset=True)
         payload["id"] = tid
         return ok(llm_service.save_task(payload))
+    except Exception as e:  # noqa: BLE001
+        return fail(str(e))
+
+
+@router.delete("/tasks/{tid}")
+def delete_task(tid: int):
+    try:
+        return ok({"deleted": llm_service.delete_task(tid)})
     except Exception as e:  # noqa: BLE001
         return fail(str(e))
 

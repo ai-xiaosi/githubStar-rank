@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="/web/img/favicon.svg">
+<title>GITHUB 飙升雷达 · 榜单与筛选</title>
+<link rel="stylesheet" href="/web/vendor/element-plus.css">
+<link rel="stylesheet" href="/web/css/app.css">
+</head>
+<body>
+<div id="app" class="page-rank" v-cloak>
+  <radar-topbar active="rank"></radar-topbar>
+
+  <div class="wrap" v-loading="loading" element-loading-text="数据加载中…"
+       element-loading-background="rgba(7,11,22,.72)">
+    <el-tabs v-model="tab">
+      <!-- ==================== 榜单查询 ==================== -->
+      <el-tab-pane label="📊 榜单查询" name="rank">
+        <div class="rankbar">
+          <div class="toolbar tight">
+            <!-- 榜单维度：日榜 / 周榜 / 月榜 / 总榜（四选一；日榜 2026-10 恢复） -->
+            <el-radio-group v-model="f.mode" @change="onMode">
+              <el-radio-button value="day">日榜</el-radio-button>
+              <el-radio-button value="week">周榜</el-radio-button>
+              <el-radio-button value="month">月榜</el-radio-button>
+              <el-radio-button value="total">总榜</el-radio-button>
+            </el-radio-group>
+
+            <el-select v-if="f.mode !== 'total'" v-model="f.periodKey" class="fld fld-period"
+                       clearable placeholder="周期" @change="reload">
+              <el-option v-for="p in periods" :key="p.period_key"
+                         :label="p.period_key" :value="p.period_key"></el-option>
+            </el-select>
+
+            <el-input v-model="f.q" class="fld fld-q" placeholder="关键词（分词/近义词/模糊）"
+                      clearable @keyup.enter="reload"></el-input>
+            <el-select v-model="f.langs" class="fld fld-lang" multiple collapse-tags
+                       placeholder="语言" @change="reload">
+              <el-option v-for="l in langOpts" :key="l.lang" :label="l.lang" :value="l.lang"></el-option>
+            </el-select>
+            <el-input v-model="f.license" class="fld fld-lic" placeholder="协议"
+                      clearable @keyup.enter="reload"></el-input>
+            <el-checkbox v-model="f.excludeMajor" label="过滤知名" @change="reload"></el-checkbox>
+            <el-button type="primary" @click="reload">查询</el-button>
+            <el-button @click="reset">重置</el-button>
+          </div>
+          <div class="pg-nav">
+            <span class="muted">
+              共 {{ total }} 条 · {{ page }} / {{ pages }} 页</span>
+            <button class="btn" :disabled="page<=1" @click="go(page-1)">‹</button>
+            <button class="btn" :disabled="page>=pages" @click="go(page+1)">›</button>
+          </div>
+        </div>
+
+        <div v-if="sourceHint" class="hint-bar">{{ sourceHint }}</div>
+        <div v-if="err" class="err-bar">{{ err }}</div>
+
+        <div class="table-wrap">
+          <table class="link-row-table">
+            <colgroup>
+              <col v-for="c in visibleCols" :key="c" :style="{width: colW(c)+'%'}">
+            </colgroup>
+            <thead>
+              <tr>
+                <th class="c">#</th>
+                <th>仓库 · 概要</th>
+                <th v-if="showHonor">荣誉</th>
+                <th v-if="show('lang')">语言</th>
+                <th v-if="show('lic')">协议</th>
+                <th class="r sortable" @click="sortBy('stars')">star 总量<i class="sa">{{ sa('stars') }}</i></th>
+                <th v-if="showGain" class="r sortable" @click="sortBy('gain')">{{ gainColLabel }}<i class="sa">{{ sa('gain') }}</i></th>
+                <th v-if="showD7" class="r sortable" @click="sortBy('gain_7d')">近 7 天<i class="sa">{{ sa('gain_7d') }}</i></th>
+                <th v-if="showD30" class="r sortable" @click="sortBy('gain_30d')">30 天<i class="sa">{{ sa('gain_30d') }}</i></th>
+                <th v-if="show('ver')">最新版本</th>
+                <th v-if="show('upd')">最后更新</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(r,i) in items" :key="r.full_name">
+                <td class="c">{{ (page-1)*pageSize + i + 1 }}</td>
+                <td>
+                  <a :href="repoUrl(r.full_name)">{{ r.full_name }}</a>
+                  <span v-if="r.is_major" class="pill major">知名</span>
+                  <el-tooltip placement="top" effect="dark" :show-after="120"
+                              popper-class="sum-tip">
+                    <template #content>
+                      <div class="sum-tip-body">
+                        <div class="sum-tip-name">{{ r.full_name }}</div>
+                        <div class="sum-tip-text">{{ tipText(r) }}</div>
+                        <div class="sum-tip-meta">
+                          语言：{{ r.lang || '未标注' }} · star：{{ fmt(r.stars) }}
+                        </div>
+                      </div>
+                    </template>
+                    <span class="sub tip-sub">{{ summaryOf(r) }}</span>
+                  </el-tooltip>
+                </td>
+                <!-- 荣誉：仅关键字搜索时出现；胶囊每行 1-2 个，悬浮看全部实时+历史名次 -->
+                <td v-if="showHonor" class="honor-cell">
+                  <el-tooltip v-if="honorAll(r).length" placement="top" effect="dark"
+                              :show-after="80" popper-class="sum-tip">
+                    <template #content>
+                      <div class="sum-tip-body">
+                        <div class="sum-tip-name">荣誉名次</div>
+                        <div class="honor-tip">
+                          <div v-for="h in honorTip(r)" :key="h.kind + h.label" class="honor-tip-cell">
+                            <span class="k">{{ h.label }}</span>
+                            <b v-if="h.hot">top-{{ h.rank }}</b>
+                            <span v-else>top-{{ h.rank }}</span>
+                          </div>
+                        </div>
+                        <div class="sum-tip-meta">
+                          总榜/本周/本月为实时名次；周榜为已封榜名次（top 前 200 标红加粗）
+                        </div>
+                      </div>
+                    </template>
+                    <div class="honor-wrap">
+                      <span v-for="h in honorTop(r)" :key="h.kind + h.label"
+                            class="honor-chip" :class="{ hot: h.hot, live: h.live }">{{ h.label }}-top-{{ h.rank }}</span>
+                      <span v-if="honorAll(r).length > honorTop(r).length"
+                            class="honor-more">+{{ honorAll(r).length - honorTop(r).length }}</span>
+                    </div>
+                  </el-tooltip>
+                  <span v-else class="muted">—</span>
+                </td>
+                <td v-if="show('lang')">{{ r.lang || '—' }}</td>
+                <td v-if="show('lic')">
+                  <span v-if="r.license_spdx" class="pill">{{ r.license_spdx }}</span>
+                  <span v-else class="muted">—</span></td>
+                <td class="r mono">{{ fmt(r.stars) }}</td>
+                <td v-if="showGain" class="r mono" :class="{gain: r.gain>0}">
+                  {{ r.gain>0 ? '+'+fmt(r.gain) : (r.gain===0 ? '0' : fmt(r.gain)) }}</td>
+                <td v-if="showD7" class="r mono">{{ r.star_gain_7d!=null ? '+'+(r.star_gain_7d||0) : '—' }}</td>
+                <td v-if="showD30" class="r mono">{{ r.star_gain_30d!=null ? '+'+(r.star_gain_30d||0) : '—' }}</td>
+                <td v-if="show('ver')">{{ r.latest_version || '—' }}</td>
+                <td v-if="show('upd')">{{ dateOnly(r.repo_updated_at || r.repo_pushed_at) }}</td>
+                <td class="ops">
+                  <span class="lnk" title="查看项目详情页" @click="goDetail(r.full_name)">详情</span>
+                  <a class="lnk gh" title="在新标签打开 GitHub 仓库"
+                     :href="'https://github.com/'+r.full_name"
+                     target="_blank" rel="noopener">GitHub↗</a>
+                  <!-- 关注: 所有人可用, 统一存浏览器(用户 2026-10-23 定) -->
+                  <span class="lnk" title="加入关注" @click="watch(r.full_name)">关注</span>
+                  <template v-if="auth.isAdmin">
+                    <span class="lnk" title="触发历史 star 采集" @click="collect(r.full_name)">采集</span>
+                    <span class="lnk" title="加入熟知名单" @click="makeMajor(r.full_name)">加为知名</span>
+                  </template>
+                </td>
+              </tr>
+              <tr v-if="!items.length"><td :colspan="visibleCols.length" class="c muted"
+                    style="padding:20px">{{ loading ? '加载中…' : '暂无数据' }}</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="pager">
+          <el-pagination background layout="sizes, prev, pager, next, jumper"
+            :current-page="page" :page-size="pageSize" :total="total"
+            :page-sizes="[20,50,100,200,500,1000,2000]"
+            @current-change="go" @size-change="onSize"></el-pagination>
+        </div>
+      </el-tab-pane>
+
+      <!-- ==================== 历史快照（仅管理员可见；2026-10 用户要求：非管理员整块不可见） ==================== -->
+      <el-tab-pane v-if="auth.isAdmin" label="🧊 历史快照（冻结）" name="snap">
+        <div class="toolbar" style="margin-bottom:10px">
+          <el-select v-model="snapType" style="width:110px" @change="loadSnaps">
+            <el-option label="周" value="week"></el-option>
+            <el-option label="月" value="month"></el-option>
+          </el-select>
+          <el-select v-model="snapMetric" style="width:150px" @change="loadSnaps">
+            <el-option label="总榜" value="total"></el-option><el-option label="飙升榜" value="gain"></el-option>
+          </el-select>
+          <el-button v-if="auth.isAdmin" type="primary" @click="computeSnap">计算本周期</el-button>
+          <el-button v-if="auth.isAdmin" @click="computeAll">全部计算</el-button>
+          <span v-if="!auth.isAdmin" class="muted" style="font-size:12px">
+            快照计算属管理员操作，请先右上角登录管理员</span>
+        </div>
+        <el-table :data="snaps" height="calc(100vh - 330px)">
+          <el-table-column prop="period_key" label="周期" width="130"></el-table-column>
+          <el-table-column prop="period_start" label="起" width="110"></el-table-column>
+          <el-table-column prop="period_end" label="止" width="110"></el-table-column>
+          <el-table-column prop="metric" label="口径" width="90"></el-table-column>
+          <el-table-column prop="n" label="条数" width="90"></el-table-column>
+          <el-table-column label="冻结" width="90">
+            <template #default="{row}">
+              <span :class="row.is_final?'pill gain':'pill'">{{ row.is_final?'已冻结':'进行中' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="computed_at" label="计算时间" min-width="170"></el-table-column>
+          <el-table-column label="操作" width="150">
+            <template #default="{row}">
+              <el-button link type="primary"
+                @click="viewSnap(row)">查看</el-button>
+              <el-button v-if="auth.isAdmin" link @click="computeSnap(row)">重算</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </el-tab-pane>
+
+      <!-- ==================== 白名单(仅管理员可见) ==================== -->
+      <el-tab-pane v-if="auth.isAdmin" label="🏷 熟知名单（白名单）" name="wl">
+        <div class="toolbar" style="margin-bottom:10px">
+          <el-input v-model="wlNew" style="width:260px"
+                    placeholder="owner/repo" @keyup.enter="addWl"></el-input>
+          <el-input v-model="wlNote" style="width:160px" placeholder="备注"></el-input>
+          <el-button type="primary" @click="addWl">新增</el-button>
+          <el-button type="danger" :disabled="!wlSel.length"
+                     @click="delWl">删除选中（{{ wlSel.length }}）</el-button>
+        </div>
+        <el-table :data="whitelist" height="calc(100vh - 330px)"
+                  @selection-change="v => wlSel = v">
+          <el-table-column type="selection" width="46"></el-table-column>
+          <el-table-column prop="full_name" label="仓库" min-width="240"></el-table-column>
+          <el-table-column prop="list_type" label="类型" width="100"></el-table-column>
+          <el-table-column prop="note" label="备注" min-width="180"></el-table-column>
+          <el-table-column prop="source" label="来源" width="100"></el-table-column>
+          <el-table-column label="启用" width="90">
+            <template #default="{row}">
+              <el-switch :model-value="row.enabled"
+                @change="v => toggleWl(row, v)"></el-switch>
+            </template>
+          </el-table-column>
+        </el-table>
+      </el-tab-pane>
+    </el-tabs>
+  </div>
+</div>
+
+<script src="/web/vendor/vue.global.prod.js"></script>
+<script src="/web/vendor/element-plus.full.min.js"></script>
+<script src="/web/vendor/echarts.min.js"></script>
+<script src="/web/js/app-common.js"></script>
+<script src="/web/js/rank.js"></script>
+</body>
+</html>

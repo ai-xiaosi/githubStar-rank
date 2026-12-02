@@ -377,8 +377,24 @@ CREATE TABLE public.gh_repo (
     updated_at timestamp with time zone DEFAULT now(),
     github_id bigint,
     in_history_pool boolean DEFAULT false,
-    pool_rank integer
+    pool_rank integer,
+    honor_weeks text DEFAULT ''::text NOT NULL,
+    honor_updated_at timestamp with time zone
 );
+
+
+--
+-- Name: COLUMN gh_repo.honor_weeks; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.gh_repo.honor_weeks IS '已封周榜荣誉名次，按周次倒序，英文逗号分隔，例：26年30周-top-21,26年29周-top-15';
+
+
+--
+-- Name: COLUMN gh_repo.honor_updated_at; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.gh_repo.honor_updated_at IS '荣誉字段最近写入时间';
 
 
 --
@@ -1073,6 +1089,13 @@ CREATE INDEX idx_gh_repo_history_sync ON public.gh_repo USING btree (history_syn
 
 
 --
+-- Name: idx_gh_repo_honor_nonempty; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_gh_repo_honor_nonempty ON public.gh_repo USING btree (honor_updated_at DESC) WHERE (honor_weeks <> ''::text);
+
+
+--
 -- Name: idx_gh_repo_in_pool; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1098,6 +1121,13 @@ CREATE INDEX idx_gh_repo_license ON public.gh_repo USING btree (license_spdx);
 --
 
 CREATE INDEX idx_gh_repo_major ON public.gh_repo USING btree (is_major);
+
+
+--
+-- Name: idx_gh_repo_name_lower; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_gh_repo_name_lower ON public.gh_repo USING btree (lower(name));
 
 
 --

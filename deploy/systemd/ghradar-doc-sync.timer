@@ -1,0 +1,11 @@
+[Unit]
+Description=每周一同步周榜文档并提交 GitHub
+
+[Timer]
+OnCalendar=Mon 03:30
+AccuracySec=5min
+Persistent=true
+Unit=ghradar-doc-sync.service
+
+[Install]
+WantedBy=timers.target

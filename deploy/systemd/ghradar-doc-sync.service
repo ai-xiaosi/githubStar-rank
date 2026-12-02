@@ -1,0 +1,9 @@
+[Unit]
+Description=GitHub 飙升雷达 · 每周榜单文档同步并提交 GitHub
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/zhuyq/nas_4t/codex_project/githubstar-rank
+ExecStart=/home/zhuyq/nas_4t/codex_project/githubstar-rank/scripts/weekly_doc_sync.sh
+TimeoutStartSec=900

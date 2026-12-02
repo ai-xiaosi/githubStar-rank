@@ -14,13 +14,18 @@ log = logging.getLogger("ghradar.backfill")
 
 
 def gaps() -> dict:
+    """缺口统计只算业务仓库（stars>=50，榜单/页面实际展示的范围）。
+
+    全库 72 万条是索引池，永远不会去补详情/README，把它们计入缺口会得出
+    「缺口 67 万」这种无意义数字（2026-12-03 修正）。
+    """
+    b = "stars >= 50 AND "
     return {
-        "detail": db.query_scalar("SELECT count(*) FROM gh_repo WHERE detail_synced_at IS NULL") or 0,
-        "readme": db.query_scalar("SELECT count(*) FROM gh_repo WHERE readme_synced_at IS NULL") or 0,
-        "ai": db.query_scalar("SELECT count(*) FROM gh_repo WHERE stars >= 50 "
-                              "AND COALESCE(ai_summary,'') = '' "
+        "detail": db.query_scalar(f"SELECT count(*) FROM gh_repo WHERE {b}detail_synced_at IS NULL") or 0,
+        "readme": db.query_scalar(f"SELECT count(*) FROM gh_repo WHERE {b}readme_synced_at IS NULL") or 0,
+        "ai": db.query_scalar(f"SELECT count(*) FROM gh_repo WHERE {b}COALESCE(ai_summary,'') = '' "
                               "AND COALESCE(ai_summary_tries,0) < 3") or 0,
-        "hist_empty": db.query_scalar("SELECT count(*) FROM gh_repo WHERE history_synced_at IS NULL") or 0,
+        "hist_empty": db.query_scalar(f"SELECT count(*) FROM gh_repo WHERE {b}history_synced_at IS NULL") or 0,
     }
 
 
@@ -30,8 +35,9 @@ def is_complete() -> bool:
 
 
 def run_round(detail_limit: int = 100, readme_limit: int = 400, ai_group: int = 15,
-              ai_limit: int = 300, ai_concurrency: int = 10, fix_history: bool = True) -> dict:
-    """一轮顺序补:README → 详情 → 历史空数据修复(仅一次) → AI 概要。"""
+              ai_limit: int = 300, ai_concurrency: int = 10) -> dict:
+    """一轮顺序补:README → 详情 → AI 概要（star 历史由每日采集任务统一负责，
+    这里不再重复拉，避免出现第二套 refresh 窗口）。"""
     from ..collectors import readme_collector, repo_collector
     from . import llm_service
     # 没配 token → 补全整体跳过(详情/历史都依赖 GitHub API); 页面数据不受影响
@@ -48,13 +54,6 @@ def run_round(detail_limit: int = 100, readme_limit: int = 400, ai_group: int = 
                                                        with_release=True)
     except Exception as e:  # noqa: BLE001
         out["detail"] = {"error": str(e)}
-    if fix_history:
-        try:
-            from ..collectors import history_collector
-            out["history"] = history_collector.collect_history(limit=50, concurrency=3,
-                                                               refresh_after_days=7)
-        except Exception as e:  # noqa: BLE001
-            out["history"] = {"error": str(e)}
     try:
         out["ai"] = llm_service.run_task("repo_ai_summary", limit=ai_limit, group_size=ai_group,
                                          concurrency=ai_concurrency, allow_overwrite=False)

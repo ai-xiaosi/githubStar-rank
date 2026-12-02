@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="/web/img/favicon.svg">
+<title>GITHUB 飙升雷达 · 数据大屏</title>
+<link rel="stylesheet" href="/web/vendor/element-plus.css">
+<link rel="stylesheet" href="/web/css/app.css">
+</head>
+<body>
+<div id="app" v-cloak>
+  <radar-topbar active="screen">
+    <template #meta>
+      <span class="dot" :class="online?'':'err'"></span>{{ online?'服务在线':'服务离线' }}
+      <!-- 2026-11-11 用户要求：删除「数据每小时更新」提示（属后台逻辑，页面不展示）；
+           同时删除「额度 x/y」（无 token 时是 -1/-1，无意义） -->
+      <span>·</span>
+      <!-- 是否过滤知名: 单选框, 选择结果存 localStorage(刷新/重开浏览器仍生效) -->
+      <el-radio-group v-model="excludeMajor" size="small" class="major-filter"
+                      @change="onMajorFilterChange">
+        <el-radio-button :value="false">含知名</el-radio-button>
+        <el-radio-button :value="true">过滤知名</el-radio-button>
+      </el-radio-group>
+    </template>
+  </radar-topbar>
+
+  <div v-if="err" class="err-bar" style="margin:12px 14px">{{ err }}</div>
+
+  <div class="screen">
+    <!-- ==================== 左列 ==================== -->
+    <div class="col">
+      <div class="panel">
+        <h3><i class="bar"></i>核心指标</h3>
+        <div class="kpis">
+          <div class="kpi c1"><div class="label">在库项目</div>
+            <div class="val">{{ fmtNum(ov.repos) }}</div>
+            <div class="sub">star ≥ 50 · 3 年内更新</div></div>
+          <div class="kpi c2"><div class="label">star 总量</div>
+            <div class="val">{{ fmtCompact(ov.stars) }}</div>
+            <div class="sub">fork {{ fmtCompact(ov.forks) }}</div></div>
+          <div class="kpi c3"><div class="label">最近快照日新增</div>
+            <div class="val">{{ fmtNum(ov.today_gain) }}</div>
+            <div class="sub">{{ ov.daily_to || '尚无快照' }}</div></div>
+          <div class="kpi c4"><div class="label">事实库覆盖</div>
+            <div class="val">{{ pct(ov.coverage && ov.coverage.history) }}</div>
+            <div class="sub">{{ fmtNum(ov.history_done) }} / {{ fmtNum(ov.repos) }}</div></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3><i class="bar"></i>开发语言分布</h3>
+        <div id="chart-lang" class="h360"></div>
+      </div>
+
+      <div class="panel">
+        <h3><i class="bar"></i>支持协议分布</h3>
+        <div id="chart-license" class="h300"></div>
+      </div>
+
+      <div class="panel">
+        <h3><i class="bar"></i>数据完备度</h3>
+        <div class="stat-inline" style="flex-direction:column;gap:8px">
+          <div v-for="c in completions" :key="c.key" style="width:100%">
+            <div style="display:flex;justify-content:space-between;font-size:12px">
+              <span>{{ c.label }}</span><span class="mono">{{ c.done }} / {{ c.total }}</span>
+            </div>
+            <el-progress :percentage="c.pct" :stroke-width="8" :show-text="false"
+                         :color="c.color"></el-progress>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 中列 ==================== -->
+    <div class="col">
+      <div class="panel half">
+        <h3><i class="bar"></i>每周新增 star 统计
+          <el-select v-model="year" size="small" style="width:112px;margin-left:10px;"
+                     @change="onYearChange">
+            <el-option v-for="y in years" :key="y" :label="y + ' 年'" :value="y"></el-option>
+            <el-option label="全部年份" :value="0"></el-option>
+          </el-select>
+          <span class="wk-note">周前 2000 统计</span>
+          <span class="more">点击柱子只看该周榜单</span></h3>
+        <div class="chart-fill"><div id="chart-week"></div></div>
+      </div>
+
+      <div class="panel half">
+        <h3><i class="bar"></i>{{ ranksTitle }}
+          <span class="more" v-if="selectedWeek" @click="clearWeek()">✕ 清除筛选</span>
+          <span class="more" @click="go('rank.html')">完整榜单 →</span></h3>
+        <div class="body">
+          <div class="rank-list">
+            <el-tooltip v-for="(r,i) in ranks" :key="r.full_name"
+                        placement="top" effect="dark" :show-after="120" popper-class="sum-tip">
+              <template #content>
+                <div class="sum-tip-body">
+                  <div class="sum-tip-name">{{ r.full_name }}</div>
+                  <div class="sum-tip-text">{{ tipText(r) }}</div>
+                  <!-- 荣誉明细（悬浮：一行两个、最多 5 行；2026-11-11 用户要求） -->
+                  <div v-if="r.honor && r.honor.items.length" class="honor-tip">
+                    <div v-for="h in honorTip(r)" :key="h.kind + h.label" class="honor-tip-cell">
+                      <span class="k">{{ h.label }}</span>
+                      <b v-if="h.hot">top-{{ h.rank }}</b>
+                      <span v-else>top-{{ h.rank }}</span>
+                    </div>
+                  </div>
+                  <div class="sum-tip-meta">
+                    语言：{{ r.lang || '未标注' }} · star：{{ fmtCompact(r.stars) }}
+                  </div>
+                </div>
+              </template>
+              <div class="rank-row" :class="'top'+(i+1)"
+                   @click="openRepo(r.full_name)">
+                <div class="no">{{ i+1 }}</div>
+                <div style="min-width:0">
+                  <div class="name">
+                    <span class="repo-name">{{ r.full_name }}</span>
+                    <span v-if="r.is_major" class="pill major">知名</span>
+                    <!-- 荣誉：与项目名**同一行**跟在后面（2026-11-11 用户要求：禁止单独占一行） -->
+                    <span v-if="r.honor && r.honor.items.length" class="honor-wrap honor-inline">
+                      <span v-for="h in honorTop(r)" :key="h.kind + h.label"
+                            class="honor-chip" :class="{ hot: h.hot, live: h.live }">{{ h.label }}-top-{{ h.rank }}</span>
+                      <span v-if="honorOver(r) > 0" class="honor-more">…</span>
+                    </span>
+                  </div>
+                  <div class="sub tip-sub">{{ summaryOf(r) }}</div>
+                </div>
+                <div class="num" :class="selectedWeek ? 'gain' : 'amber'">{{ selectedWeek
+                  ? ((r.gain > 0 ? '+' : '') + fmtNum(r.gain || 0))
+                  : fmtCompact(r.stars) }}</div>
+              </div>
+            </el-tooltip>
+            <div v-if="!ranks.length" class="muted center" style="padding:16px">暂无数据</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 右列 ==================== -->
+    <div class="col">
+      <div class="panel movers-panel">
+        <h3><i class="bar"></i>近 7 天飙升</h3>
+        <div class="rank-list">
+          <div v-for="(r,i) in movers" :key="r.full_name" class="rank-row"
+               @click="openRepo(r.full_name)">
+            <div class="no">{{ i+1 }}</div>
+            <div style="min-width:0">
+              <div class="name">{{ r.full_name }}</div>
+              <div class="sub">{{ r.lang || '未标注' }}</div>
+            </div>
+            <div class="num">+{{ fmtNum(r.gain) }}</div>
+          </div>
+          <div v-if="!movers.length" class="muted center" style="padding:12px">
+            暂无事实数据（可在「采集与调度」补采历史）</div>
+        </div>
+      </div>
+
+      <div class="panel bucket-panel">
+        <h3><i class="bar"></i>star 体量分布</h3>
+        <div id="chart-bucket"></div>
+      </div>
+
+      <div class="panel rel-panel">
+        <h3><i class="bar"></i>最新版本发布</h3>
+        <div class="rank-list">
+          <div v-for="r in releases" :key="r.full_name" class="rank-row rel-row"
+               @click="openRepo(r.full_name)">
+            <div class="no"><span class="pill">{{ r.latest_version || '—' }}</span></div>
+            <div style="min-width:0">
+              <div class="name">{{ r.full_name }}</div>
+              <div class="sub">{{ ago(r.latest_release_at) }} · {{ r.version_note || '无说明' }}</div>
+            </div>
+          </div>
+          <div v-if="!releases.length" class="muted center" style="padding:12px">暂无发布记录</div>
+        </div>
+      </div>
+
+      <div class="panel watch-panel">
+        <h3><i class="bar"></i>关注提醒
+          <span class="more" @click="go('watch.html')">关注列表 {{ watchCards.length }} →</span></h3>
+        <!-- 图标卡片: 一行 3 个, 按最后更新时间倒序, 可滚动, 悬浮浮起 -->
+        <div class="watch-grid cols2">
+          <el-tooltip v-for="w in watchCards" :key="w.full_name"
+                      placement="top" effect="dark" :show-after="120" popper-class="sum-tip">
+            <template #content>
+              <div class="sum-tip-body">
+                <div class="sum-tip-name">{{ w.full_name }}</div>
+                <div class="sum-tip-text">{{ w.summary || '暂无中文概要' }}</div>
+                <div class="sum-tip-meta">
+                  {{ w.lang || '未标注' }}<template v-if="w.stars"> · star {{ fmtCompact(w.stars) }}</template>
+                  <template v-if="w.updated"> · 最后更新 {{ ago(w.updated) }}</template>
+                </div>
+              </div>
+            </template>
+            <div class="watch-card" @click="openRepo(w.full_name)">
+              <div class="wc-body">
+                <div class="wc-tag" :class="w.major ? 'major' : ''"
+                     v-html="tagHtml(w.full_name)"></div>
+                <div v-if="w.summary" class="wc-sum">{{ w.summary }}</div>
+              </div>
+              <span v-if="!auth.isAdmin" class="wc-del" title="移除"
+                    @click.stop="unwatch(w.full_name)">×</span>
+            </div>
+          </el-tooltip>
+          <div v-if="!watchCards.length" class="muted center" style="padding:12px;grid-column:1/-1">
+            暂无关注 —— 在「榜单·筛选」里点「关注」即可加入</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="/web/vendor/vue.global.prod.js"></script>
+<script src="/web/vendor/element-plus.full.min.js"></script>
+<script src="/web/vendor/echarts.min.js"></script>
+<script src="/web/js/app-common.js"></script>
+<script src="/web/js/screen.js"></script>
+</body>
+</html>

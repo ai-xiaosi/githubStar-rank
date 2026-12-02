@@ -88,8 +88,11 @@ def recent(limit: int = 50) -> list[dict]:
 
 
 def last_run_at(job_name: str):
+    # 空转(skipped)的记录不算"跑过一次" —— 否则每次跳过都拨动节流时钟,
+    # collect_history 每小时判"距上次 0.04 天"永远不到 1 天,数据永久冻结。
     return db.query_scalar(
-        "SELECT max(started_at) FROM gh_job_log WHERE job_name = %s AND status <> 'running'",
+        "SELECT max(started_at) FROM gh_job_log WHERE job_name = %s AND status <> 'running' "
+        "AND COALESCE(stats->>'skipped', 'false') <> 'true'",
         [job_name])
 
 

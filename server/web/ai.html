@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="/web/img/favicon.svg">
+<title>GITHUB 飙升雷达 · 模型与任务</title>
+<link rel="stylesheet" href="/web/vendor/element-plus.css">
+<link rel="stylesheet" href="/web/css/app.css">
+</head>
+<body>
+<div id="app" v-cloak>
+  <radar-topbar active="ai"></radar-topbar>
+  <div class="wrap">
+    <div v-if="err" class="err-bar">{{ err }}</div>
+
+    <template v-if="auth.isAdmin">
+    <el-tabs v-model="tab">
+      <!-- ==================== 供应商 ==================== -->
+      <el-tab-pane label="🔌 供应商" name="prov">
+        <div class="toolbar mb8">
+          <el-button type="primary" @click="newProv">+ 新增供应商</el-button>
+          <el-button @click="loadProvs">刷新</el-button>
+          <span class="muted" style="font-size:12px">
+            配置存于 server/data/llm_config.json（库表只读不写）</span>
+        </div>
+
+        <div v-for="p in provs" :key="p.id" class="pcard">
+          <div class="pcard-head">
+            <span class="name">{{ p.name }}</span>
+            <span class="pill">{{ p.provider_type }}</span>
+            <span v-if="p.enabled" class="pill gain">启用</span>
+            <span v-if="p.is_default" class="pill major">默认</span>
+            <el-button :type="p.is_default?'success':''" size="small"
+                       @click="setDefault(p)">
+              {{ p.is_default ? '✓ 已默认' : '设为默认' }}
+            </el-button>
+            <span class="pill">{{ (p.models||[]).length }} 个模型</span>
+            <div class="spacer"></div>
+            <el-button @click="pullRemote(p)">拉取模型列表</el-button>
+            <el-button @click="testProv(p)">测试</el-button>
+            <el-button @click="viewProvDetail(p)">详情</el-button>
+            <el-button type="primary" @click="saveProv(p)">保存</el-button>
+            <el-button type="danger" @click="delProv(p)">删除</el-button>
+          </div>
+          <el-form class="pcard-form" label-width="120px">
+            <div class="pcard-grid">
+              <el-form-item label="供应商名称">
+                <el-input v-model="p.name" placeholder="如 a6-all / local"></el-input>
+              </el-form-item>
+              <el-form-item label="供应商 key">
+                <el-input v-model="p._key" type="password" show-password
+                          :placeholder="p.has_key ? '已配置（留空=不修改）' : '未配置，请填写 API 密钥'"></el-input>
+              </el-form-item>
+              <el-form-item label="接口地址">
+                <el-input v-model="p.base_url" placeholder="http://host:port（base_url）"></el-input>
+              </el-form-item>
+              <el-form-item label="协议格式">
+                <el-select v-model="p.provider_type">
+                  <el-option label="OpenAI Response" value="openai_response"></el-option>
+                </el-select>
+              </el-form-item>
+              <el-form-item label="模型 ID">
+                <div class="model-cell">
+                  <el-select v-model="p._modelNames" multiple filterable allow-create
+                             default-first-option placeholder="点右边【拉取】后勾选，也可手填">
+                    <el-option v-for="m in p._remote" :key="m" :label="m" :value="m"></el-option>
+                  </el-select>
+                  <el-button @click="pullRemote(p)">拉取</el-button>
+                </div>
+              </el-form-item>
+              <el-form-item label="备注">
+                <el-input v-model="p.remark" placeholder="可选，随便写"></el-input>
+              </el-form-item>
+            </div>
+          </el-form>
+          <div v-if="p._msg" class="pcard-msg" :class="{bad: p._msgBad}">{{ p._msg }}</div>
+        </div>
+        <div v-if="!provs.length" class="muted center" style="padding:24px">
+          还没有供应商 — 点「+ 新增供应商」开始</div>
+      </el-tab-pane>
+
+      <!-- ==================== 固定任务（采集） ==================== -->
+      <el-tab-pane label="⚙️ 固定任务" name="task">
+        <div class="toolbar mb8">
+          <el-button @click="loadTasks">刷新</el-button>
+          <span class="muted" style="font-size:12px">
+            仅保留业务必需任务；配置与产出字段全部收进「详情」弹窗</span>
+        </div>
+        <el-table :data="tasks" stripe>
+          <el-table-column prop="name" label="任务名称" width="200"></el-table-column>
+          <el-table-column prop="task_key" label="任务标识（程序键）" width="220"></el-table-column>
+          <el-table-column label="状态" width="100">
+            <template #default="{row}">
+              <span class="pill" :class="row.enabled ? 'gain' : ''">{{ row.enabled ? '启用' : '停用' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" min-width="220">
+            <template #default="{row}">
+              <el-button link type="primary" @click="runTask(row)">执行</el-button>
+              <el-button link @click="viewTaskDetail(row)">详情 / 配置</el-button>
+              <el-button link type="danger" @click="delTask(row)">删除</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </el-tab-pane>
+
+      <!-- ==================== 执行记录 ==================== -->
+      <el-tab-pane label="📜 执行记录" name="run">
+        <div class="stat-inline mb8">
+          <span>总执行 <b>{{ stats.runs || 0 }}</b></span>
+          <span>成功 <b style="color:var(--green)">{{ stats.success || 0 }}</b></span>
+          <span>失败 <b style="color:var(--red)">{{ stats.failed || 0 }}</b></span>
+          <el-button @click="loadRuns" size="small">刷新</el-button>
+        </div>
+        <el-table :data="runs" height="calc(100vh - 320px)" stripe>
+          <el-table-column prop="started_at" label="开始" width="160"></el-table-column>
+          <el-table-column prop="task_key" label="任务" width="130"></el-table-column>
+          <el-table-column prop="full_name" label="仓库" min-width="200">
+            <template #default="{row}">
+              <el-button link type="primary" @click="viewRunDetail(row)">{{ row.full_name }}</el-button>
+            </template>
+          </el-table-column>
+          <el-table-column prop="model_name" label="模型" width="140"></el-table-column>
+          <el-table-column label="状态" width="90">
+            <template #default="{row}">
+              <span class="pill" :class="row.status==='success'?'gain':''">{{ row.status }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="耗时" width="80">
+            <template #default="{row}">{{ row.latency_ms || 0 }}ms</template>
+          </el-table-column>
+          <el-table-column label="操作" width="80">
+            <template #default="{row}">
+              <el-button link type="primary" @click="viewRunDetail(row)">详情</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </el-tab-pane>
+    </el-tabs>
+
+    <!-- 供应商详情弹窗（展示卡片上未显示的配置项） -->
+    <el-dialog v-model="provDialogVisible" :title="'供应商详情 - ' + (currentProv?.name || '')" width="65%">
+      <el-descriptions :column="2" border>
+        <el-descriptions-item label="供应商 ID（自增主键）">{{ currentProv?.id }}</el-descriptions-item>
+        <el-descriptions-item label="供应商名称">{{ currentProv?.name }}</el-descriptions-item>
+        <el-descriptions-item label="协议格式（接口类型）">{{ currentProv?.provider_type }}</el-descriptions-item>
+        <el-descriptions-item label="接口地址（base_url）">{{ currentProv?.base_url || '未填写' }}</el-descriptions-item>
+        <el-descriptions-item label="接口前缀（api_prefix，默认 /v1）">{{ currentProv?.api_prefix || '/v1' }}</el-descriptions-item>
+        <el-descriptions-item label="超时秒数（timeout_s，默认 120）">{{ currentProv?.timeout_s || 120 }}</el-descriptions-item>
+        <el-descriptions-item label="失败重试次数（max_retries，默认 2）">{{ currentProv?.max_retries != null ? currentProv.max_retries : 2 }}</el-descriptions-item>
+        <el-descriptions-item label="代理地址（proxy，留空=直连）">{{ currentProv?.proxy || '直连' }}</el-descriptions-item>
+        <el-descriptions-item label="是否启用（参与调度）">{{ currentProv?.enabled ? '是' : '否' }}</el-descriptions-item>
+        <el-descriptions-item label="是否为默认（优先使用）">{{ currentProv?.is_default ? '是' : '否' }}</el-descriptions-item>
+        <el-descriptions-item label="密钥是否已配置（has_key）">{{ currentProv?.has_key ? '已配置' : '未配置' }}</el-descriptions-item>
+        <el-descriptions-item label="自定义请求头（headers 条数）">{{ Object.keys(currentProv?.headers || {}).length }}</el-descriptions-item>
+        <el-descriptions-item label="备注（remark）" :span="2">{{ currentProv?.remark || '无' }}</el-descriptions-item>
+      </el-descriptions>
+      <div style="margin-top:12px">
+        <strong>自定义请求头（headers 明细）：</strong>
+        <div style="margin-top:8px;padding:8px;background:#f5f5f5;border-radius:4px;font-family:monospace;font-size:12px;white-space:pre-wrap;word-break:break-all;max-height:140px;overflow-y:auto">{{ JSON.stringify(currentProv?.headers || {}, null, 2) }}</div>
+      </div>
+      <div style="margin-top:12px">
+        <strong>已绑定模型（{{ (currentProv?.models || []).length }} 个）：</strong>
+        <div style="margin-top:8px;padding:8px;background:#f5f5f5;border-radius:4px;font-family:monospace;font-size:12px;white-space:pre-wrap;word-break:break-all;max-height:180px;overflow-y:auto">{{ (currentProv?.models || []).map(m => m.model_name + (m.is_default ? '（默认）' : '')).join('\n') || '无' }}</div>
+      </div>
+    </el-dialog>
+
+    <!-- 任务详情 / 配置弹窗 -->
+    <el-dialog v-model="taskDialogVisible" :title="'任务详情 / 配置 - ' + (currentTask?.name || '')" width="65%">
+      <el-descriptions :column="2" border>
+        <el-descriptions-item label="任务标识（程序键，勿改）">{{ currentTask?.task_key }}</el-descriptions-item>
+        <el-descriptions-item label="任务类型（生成器类别）">{{ currentTask?.task_type || 'summary' }}</el-descriptions-item>
+        <el-descriptions-item label="上次执行（时间）">{{ dt(currentTask?.last_run_at) }}</el-descriptions-item>
+        <el-descriptions-item label="是否启用（参与调度）">
+          <el-switch v-model="currentTask.enabled" @change="v => saveTask(currentTask, {enabled: v})"></el-switch>
+        </el-descriptions-item>
+        <el-descriptions-item label="说明（任务用途）" :span="2">{{ currentTask?.description || '无' }}</el-descriptions-item>
+      </el-descriptions>
+
+      <el-form label-width="180px" style="margin-top:14px">
+        <el-form-item label="绑定模型（留空=跟随默认）">
+          <el-select v-model="currentTask.model_id" clearable placeholder="跟随默认供应商的默认模型"
+                     style="width:320px" @change="v => saveTask(currentTask, {model_id: v})">
+            <el-option v-for="m in models" :key="m.id"
+                       :label="m.provider_name + ' / ' + m.model_name" :value="m.id"></el-option>
+          </el-select>
+        </el-form-item>
+        <el-form-item label="并发（1-32 路，同时请求数）">
+          <el-input-number v-model="currentTask.concurrency" :min="1" :max="32"
+            controls-position="right" style="width:140px"
+            @change="v => saveTask(currentTask, {concurrency: v})"></el-input-number>
+        </el-form-item>
+        <el-form-item label="批大小（1-500，单批仓库数）">
+          <el-input-number v-model="currentTask.batch_size" :min="1" :max="500"
+            controls-position="right" style="width:140px"
+            @change="v => saveTask(currentTask, {batch_size: v})"></el-input-number>
+        </el-form-item>
+        <el-form-item label="最大 README 长度（字符，默认 6000）">
+          <el-input-number v-model="currentTask.max_readme_len" :min="500" :max="60000" :step="500"
+            controls-position="right" style="width:160px"
+            @change="v => saveTask(currentTask, {max_readme_len: v})"></el-input-number>
+        </el-form-item>
+      </el-form>
+
+      <div style="margin-top:12px">
+        <strong>系统提示词（角色设定）：</strong>
+        <div style="margin-top:8px;padding:8px;background:#f5f5f5;border-radius:4px;font-family:monospace;font-size:12px;white-space:pre-wrap;word-break:break-all;max-height:160px;overflow-y:auto">{{ currentTask?.system_prompt || '无' }}</div>
+      </div>
+      <div style="margin-top:12px">
+        <strong>提示词模板（占位符：{full_name} {lang} {license} {description} {readme}）：</strong>
+        <div style="margin-top:8px;padding:8px;background:#f5f5f5;border-radius:4px;font-family:monospace;font-size:12px;white-space:pre-wrap;word-break:break-all;max-height:240px;overflow-y:auto">{{ currentTask?.prompt_template || '无' }}</div>
+      </div>
+      <template #footer>
+        <el-button @click="editPrompt(currentTask)">编辑提示词</el-button>
+        <el-button type="primary" @click="taskDialogVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 执行记录详情弹窗 -->
+    <el-dialog v-model="runDialogVisible" :title="'执行详情'" width="70%">
+      <el-descriptions :column="2" border>
+        <el-descriptions-item label="开始时间">{{ currentRun?.started_at }}</el-descriptions-item>
+        <el-descriptions-item label="状态">
+          <span class="pill" :class="currentRun?.status==='success'?'gain':''">{{ currentRun?.status }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item label="任务">{{ currentRun?.task_key }}</el-descriptions-item>
+        <el-descriptions-item label="仓库">{{ currentRun?.full_name }}</el-descriptions-item>
+        <el-descriptions-item label="模型">{{ currentRun?.model_name }}</el-descriptions-item>
+        <el-descriptions-item label="耗时">{{ currentRun?.latency_ms || 0 }}ms</el-descriptions-item>
+        <el-descriptions-item label="Tokens">{{ currentRun?.total_tokens || 0 }}</el-descriptions-item>
+      </el-descriptions>
+      <div style="margin-top:12px">
+        <strong>错误信息：</strong>
+        <div style="margin-top:8px;padding:8px;background:#f5f5f5;border-radius:4px;font-family:monospace;font-size:12px;white-space:pre-wrap;word-break:break-all;max-height:200px;overflow-y:auto">{{ currentRun?.error || '无' }}</div>
+      </div>
+    </el-dialog>
+
+    </template>
+  </div>
+</div>
+
+<script src="/web/vendor/vue.global.prod.js"></script>
+<script src="/web/vendor/element-plus.full.min.js"></script>
+<script src="/web/vendor/echarts.min.js"></script>
+<script src="/web/js/app-common.js"></script>
+<script src="/web/js/ai.js"></script>
+</body>
+</html>

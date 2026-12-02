@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dash-build" content="20261203h">
+<link rel="icon" type="image/svg+xml" href="/web/img/favicon.svg">
+<title>GITHUB 飙升雷达 · 采集与调度</title>
+<link rel="stylesheet" href="/web/vendor/element-plus.css">
+<link rel="stylesheet" href="/web/css/app.css?v=20261203h">
+<style>
+/* 采集与调度：按区块收窄组件尺寸，不改全站默认 */
+.sched{--el-component-size:22px;--el-component-size-small:22px;--el-font-size-base:12px;}
+.sched .kpis{margin-bottom:8px;}
+.sched .stat-inline{font-size:12px;line-height:1.5;align-items:center;gap:10px;}
+.sched .el-input-number{width:64px !important;}
+.sched .el-input-number .el-input__wrapper{min-height:22px !important;height:22px;padding:0 4px;}
+.sched .el-input-number .el-input__inner{height:22px;line-height:22px;font-size:12px;padding:0 2px;}
+.sched .el-input-number .el-input-number__decrease,
+.sched .el-input-number .el-input-number__increase{display:none;}
+.sched .el-input__wrapper{min-height:22px !important;padding:0 6px;}
+.sched .el-input__inner{height:22px;line-height:22px;font-size:12px;}
+.sched .el-button{min-height:22px !important;height:22px;padding:0 8px;font-size:12px;line-height:1.1;}
+.sched .el-button > span{font-size:12px;line-height:1.1;}
+.sched .el-button + .el-button{margin-left:6px;}
+.sched .el-switch{--el-switch-height:16px;--el-switch-width:30px;}
+.sched .panel{padding:10px 12px;}
+.sched .panel h3{font-size:13px;margin:0 0 8px;}
+.sched .panel h3 .pill{margin-left:auto;}
+.sched .grid-2 > .el-col,
+.sched .grid-2{--grid-gap:8px;}
+.sched .txt2{font-size:12px !important;line-height:1.55 !important;margin-bottom:6px !important;}
+.sched .el-table{font-size:12px;}
+.sched .el-table th.el-table__cell,
+.sched .el-table td.el-table__cell{padding:3px 0;}
+.sched .el-tabs__header{margin:0 0 8px;}
+.sched .el-tabs__item{height:30px;line-height:30px;font-size:13px;}
+.sched .el-tabs__item+.el-tabs__item{padding-left:14px;}
+.sched .el-tabs__item:first-child{padding-left:0;}
+.sched .el-tabs__nav-wrap::after{height:1px;}
+@media (max-width:1100px){.sched .kpis{grid-template-columns:repeat(2,1fr);}}
+</style>
+</head>
+<body>
+<div id="app" v-cloak>
+  <radar-topbar active="system">
+    <template #meta>
+      <span class="dot" :class="online?'':'err'"></span>
+      <span>GitHub 额度 {{ rate.remaining==null?'—':rate.remaining }} /
+        {{ rate.limit==null?'—':rate.limit }}</span>
+    </template>
+  </radar-topbar>
+
+  <div class="wrap sched" v-if="ready">
+    <div v-if="err" class="err-bar">{{ err }}</div>
+    <div v-if="overview.token_configured===false" class="err-bar">
+      未配置 GitHub Token：每日拉取与基础信息补全会自动跳过，页面数据照常展示。
+    </div>
+
+    <el-tabs v-model="tab">
+
+      <!-- ① 任务与参数 -->
+      <el-tab-pane label="⚙️ 任务与参数" name="task">
+        <div class="kpis mb8">
+          <div class="kpi c1">
+            <div class="label">全池仓库</div>
+            <div class="val">{{ fmt(overview.pool_total) }}</div>
+            <div class="sub">今日已同步 {{ fmt(overview.pool_synced_today) }}</div>
+          </div>
+          <div class="kpi c2">
+            <div class="label">日数据最新到</div>
+            <div class="val">{{ overview.history_last_date || '—' }}</div>
+            <div class="sub">每日拉取后自动前进</div>
+          </div>
+          <div class="kpi c3">
+            <div class="label">中文概要覆盖</div>
+            <div class="val">{{ fmt(overview.ai_done) }}</div>
+            <div class="sub">共 {{ fmt(overview.ai_total) }} · 待补
+              {{ fmt(Math.max(0, (overview.ai_total||0) - (overview.ai_done||0))) }}</div>
+          </div>
+          <div class="kpi c4">
+            <div class="label">当前周榜 {{ overview.week_key || '' }}</div>
+            <div class="val">+{{ fmt(overview.week_gain) }}</div>
+            <div class="sub">{{ fmt(overview.week_rows) }} 个项目入榜</div>
+          </div>
+        </div>
+
+        <div class="grid-2 mb8">
+          <div class="panel" v-for="c in cards" :key="c.id">
+            <h3>
+              <i class="bar"></i>{{ c.title }}
+              <span class="pill" :class="stateOf(c).cls" style="margin-left:auto">{{ stateOf(c).text }}</span>
+            </h3>
+            <div class="txt2 mb8" style="font-size:12px;line-height:1.55">{{ c.desc }}</div>
+
+            <div class="stat-inline mb8" v-if="c.params.length">
+              <span v-for="p in c.params" :key="p.key" class="gap8">{{ p.label }}
+                <el-input-number v-model.number="vals[p.key]" :min="p.min" :max="p.max" :step="p.step"
+                  :controls="false" size="small"></el-input-number>
+              </span>
+              <span v-if="c.toggle" class="gap8">{{ c.toggle.label }}
+                <el-switch v-model="vals[c.toggle.key]" size="small"></el-switch>
+              </span>
+            </div>
+            <div class="stat-inline mb8" v-else>
+              <span>执行节奏 <b>{{ c.rhythm }}</b></span>
+            </div>
+
+            <div class="stat-inline" style="align-items:center">
+              <span>上次 <b>{{ dt(jobOf(c).last_run_at) }}</b></span>
+              <span>下次 <b>{{ dt(jobOf(c).next_run_at) }}</b></span>
+              <span class="gap8" style="margin-left:auto">
+                <el-button v-if="c.params.length" size="small" @click="saveParams(c)">保存参数</el-button>
+                <el-button size="small" type="primary" @click="runNow(c)">立即执行</el-button>
+              </span>
+            </div>
+          </div>
+        </div>
+      </el-tab-pane>
+
+      <!-- ② 调用记录（第二个 tab） -->
+      <el-tab-pane label="📜 调用记录" name="logs">
+        <div class="panel mb8">
+          <h3><i class="bar"></i>调用记录<span class="more" @click="loadLogs">刷新</span></h3>
+          <el-table :data="logs" size="small" height="420">
+            <el-table-column label="开始" width="150">
+              <template #default="{row}">{{ dt(row.started_at) }}</template>
+            </el-table-column>
+            <el-table-column label="任务" width="130">
+              <template #default="{row}">{{ jobLabel(row.job_name) }}</template>
+            </el-table-column>
+            <el-table-column prop="trigger_type" label="触发" width="80"></el-table-column>
+            <el-table-column label="状态" width="86">
+              <template #default="{row}">
+                <span class="pill" :class="tagCls(row.status)">{{ statusText(row.status) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="成功 / 总数" width="120">
+              <template #default="{row}">{{ fmt(row.succeeded) }} / {{ fmt(row.total) }}</template>
+            </el-table-column>
+            <el-table-column prop="duration_ms" label="耗时 ms" width="100"></el-table-column>
+            <el-table-column prop="message" label="说明" min-width="220"></el-table-column>
+          </el-table>
+        </div>
+      </el-tab-pane>
+
+      <!-- ③ 后台维护 -->
+      <el-tab-pane label="🛠 后台维护" name="bg">
+        <div class="panel">
+          <h3><i class="bar"></i>后台维护任务<span class="more" @click="loadJobs">刷新</span></h3>
+          <el-table :data="bgJobs" size="small">
+            <el-table-column label="任务" width="150">
+              <template #default="{row}">{{ jobLabel(row.name) }}</template>
+            </el-table-column>
+            <el-table-column prop="period" label="周期" width="150"></el-table-column>
+            <el-table-column label="上次执行" width="160">
+              <template #default="{row}">{{ dt(row.last_run_at) }}</template>
+            </el-table-column>
+            <el-table-column label="下次执行" width="160">
+              <template #default="{row}">{{ dt(row.next_run_at) }}</template>
+            </el-table-column>
+            <el-table-column prop="desc" label="说明" min-width="200"></el-table-column>
+          </el-table>
+        </div>
+      </el-tab-pane>
+
+    </el-tabs>
+  </div>
+</div>
+
+<script src="/web/vendor/vue.global.prod.js"></script>
+<script src="/web/vendor/element-plus.full.min.js"></script>
+<script src="/web/js/app-common.js?v=20261203h"></script>
+<script src="/web/js/system.js?v=20261203h"></script>
+<script>
+/* 构建号自检：磁盘已是新版而浏览器吃着旧缓存时，自动带新参数重载一次 */
+(function () {
+  var m = document.querySelector('meta[name="dash-build"]');
+  if (!m) return;
+  var cur = m.content;
+  fetch(location.pathname + '?buildprobe=' + Date.now(), { cache: 'no-store' })
+    .then(function (r) { return r.text(); })
+    .then(function (t) {
+      var g = t.match(/name="dash-build"\s+content="([^"]+)"/);
+      if (!g || !g[1] || g[1] === cur) return;
+      if (sessionStorage.getItem('sys-reloaded') === g[1]) return;
+      sessionStorage.setItem('sys-reloaded', g[1]);
+      location.replace(location.pathname + '?v=' + encodeURIComponent(g[1]));
+    }).catch(function () {});
+})();
+</script>
+</body>
+</html>

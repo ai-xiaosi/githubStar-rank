@@ -96,6 +96,39 @@ def update_setting(req: S.SettingReq):
         return fail(str(e))
 
 
+@router.get("/collect/overview")
+def collect_overview():
+    """采集与调度页顶部概览：全池规模 / 今日同步覆盖 / 中文概要覆盖 / 最近一周榜。"""
+    meaningful = ("stars >= 50 AND COALESCE(repo_pushed_at, repo_updated_at, "
+                  "repo_created_at, first_seen_at) >= now() - make_interval(days => %d)"
+                  % cfg.DEFAULT_MAX_AGE_DAYS)
+    ai = db.query_one(
+        "SELECT count(*) AS total, count(*) FILTER (WHERE COALESCE(ai_summary,'') <> '') AS done "
+        f"FROM gh_repo WHERE {meaningful}") or {}
+    pool = db.query_scalar("SELECT count(*) FROM gh_repo WHERE in_history_pool") or 0
+    synced = db.query_scalar("SELECT count(*) FROM gh_repo WHERE in_history_pool "
+                             "AND history_synced_at >= date_trunc('day', now())") or 0
+    detail_missing = db.query_scalar("SELECT count(*) FROM gh_repo "
+                                     "WHERE stars >= 50 AND detail_synced_at IS NULL") or 0
+    last_day = db.query_scalar("SELECT max(stat_date) FROM gh_repo_star_daily")
+    week = db.query_one(
+        "SELECT period_key, count(*) AS rows, COALESCE(sum(gain), 0) AS gain "
+        "FROM gh_rank_snapshot WHERE period_type = 'week' AND metric = 'gain' "
+        "GROUP BY period_key ORDER BY period_key DESC LIMIT 1") or {}
+    return ok({
+        "pool_total": pool,
+        "pool_synced_today": synced,
+        "history_last_date": str(last_day) if last_day else None,
+        "ai_total": ai.get("total") or 0,
+        "ai_done": ai.get("done") or 0,
+        "detail_missing": detail_missing,
+        "week_key": week.get("period_key"),
+        "week_rows": week.get("rows") or 0,
+        "week_gain": int(week.get("gain") or 0),
+        "token_configured": cfg.has_github_token(),
+    })
+
+
 @router.get("/jobs")
 def jobs():
     return ok(scheduler.scheduler.status())
@@ -120,22 +153,6 @@ def rate_limit():
                "token_configured": bool(cfg.GITHUB_TOKEN)})
 
 
-@router.post("/collect/seed")
-def collect_seed(req: S.SeedReq):
-    from ..collectors import seed_importer
-    out: dict = {}
-    try:
-        if req.import_index:
-            out["index"] = seed_importer.import_index(req.seed_dir)
-        if req.import_history:
-            out["history"] = seed_importer.import_local_history(req.seed_dir or "")
-        if not req.import_index and not req.import_history:
-            out["message"] = "未指定 import_index / import_history"
-        return ok(out)
-    except Exception as e:  # noqa: BLE001
-        return fail(str(e))
-
-
 @router.post("/collect/details")
 def collect_details(req: S.DetailReq):
     from ..collectors import repo_collector
@@ -150,28 +167,9 @@ def collect_details(req: S.DetailReq):
         return fail(str(e))
 
 
-@router.post("/collect/readme")
-def collect_readme(req: S.ReadmeReq):
-    from ..collectors import readme_collector
-    try:
-        with job_service.job("collect_readme", threads=req.concurrency) as box:
-            res = readme_collector.collect_readmes(req.limit, None, req.concurrency,
-                                                   req.refresh_after_days)
-            box["result"] = res
-        return ok(res)
-    except Exception as e:  # noqa: BLE001
-        return fail(str(e))
-
-
 @router.get("/backfill/gaps")
 def backfill_gaps():
     return ok({"gaps": backfill_service.gaps()})
-
-
-@router.post("/harvest-search")
-def harvest_search(min_stars: int = Query(50), max_age_days: int = Query(1095)):
-    from ..collectors import search_harvester
-    return ok(_spawn_bg("harvest", search_harvester.harvest, min_stars, max_age_days))
 
 
 @router.post("/refresh")
@@ -186,14 +184,9 @@ def backfill(full: bool = Query(False), ai_group: int = Query(15),
              ai_concurrency: int = Query(10)):
     if full:
         return ok(_spawn_bg("backfill", backfill_service.run_until_complete,
-                            20, 100, 400, ai_group, 300, ai_concurrency, True))
+                            20, 100, 400, ai_group, 300, ai_concurrency))
     return ok(_spawn_bg("backfill_round", backfill_service.run_round,
-                        100, 400, ai_group, 300, ai_concurrency, True))
-
-
-@router.post("/refresh-major")
-def refresh_major():
-    return ok({"updated": repo_service.refresh_major_flags()})
+                        100, 400, ai_group, 300, ai_concurrency))
 
 
 @router.post("/cache/invalidate")
@@ -204,14 +197,6 @@ def invalidate_cache(pattern: Optional[str] = Query(None, description="可选模
 
 
 # ---------------- 每小时预热 / 荣誉字段（2026-11-11 用户要求） ----------------
-@router.get("/warm/status")
-def warm_status():
-    """预热现状：上次何时跑、成功/失败条数、缓存条目数、荣誉与搜索索引规模。"""
-    from ..services import warm_service, honor_service, search_service
-    return ok({"warm": warm_service.status(), "honor": honor_service.status(),
-               "search": search_service.index_status()})
-
-
 @router.post("/warm")
 def warm_now(background: bool = Query(True)):
     """手动触发一次缓存预热（大屏/总榜/各周周榜/周期列表）。"""
@@ -219,32 +204,6 @@ def warm_now(background: bool = Query(True)):
     if not background:
         return ok(warm_service.warm_all(reason="manual"))
     return ok(warm_service.request_warm(reason="manual", throttle=0))
-
-
-@router.post("/honor/rebuild")
-def honor_rebuild(weeks_back: Optional[int] = Query(None), top_n: Optional[int] = Query(None),
-                  keep_n: Optional[int] = Query(None), dry_run: bool = Query(False)):
-    """手动重建荣誉字段（管理员）。首次部署直接触发；换周后每周一自动跑一次。"""
-    from ..services import honor_service
-    try:
-        out = honor_service.rebuild_weekly_honors(weeks_back=weeks_back, top_n=top_n,
-                                                 keep_n=keep_n, dry_run=dry_run)
-        cache.invalidate()
-        return ok(out)
-    except Exception as e:  # noqa: BLE001
-        return fail(str(e))
-
-
-@router.get("/honor/status")
-def honor_status():
-    from ..services import honor_service
-    return ok(honor_service.status())
-
-
-@router.get("/search/status")
-def search_status():
-    from ..services import search_service
-    return ok(search_service.index_status())
 
 
 # ---------------- 调试开关（2026-10 用户要求：便于开发，不仅生产性能） ----------------
@@ -266,35 +225,6 @@ def debug_status():
                        "same_path_per_sec": cfg.RATE_LIMIT_PATH_PER_SEC,
                        "all_paths_per_sec": cfg.RATE_LIMIT_GLOBAL_PER_SEC},
     })
-
-
-@router.get("/debug/cache/entries")
-def debug_cache_entries(limit: int = Query(50)):
-    """当前缓存条目（key 截断 + 剩余 TTL），用于确认「哪个接口真被缓存了」。"""
-    rows = cache.entries()
-    return ok({"total": len(rows), "items": rows[:max(1, min(int(limit), 512))]})
-
-
-@router.post("/debug/cache/reset-stats")
-def debug_cache_reset_stats():
-    cache.reset_stats()
-    return ok({"reset": True, "cache": cache.stats()})
-
-
-@router.post("/debug/flags")
-def debug_set_flag(req: S.SettingReq):
-    """快速切换调试开关（等价于 POST /api/system/settings，但只允许 debug.* 且立即生效）。"""
-    if not req.key.startswith("debug."):
-        return fail("仅允许修改 debug.* 开关")
-    rows = db.execute("""
-        INSERT INTO gh_app_setting (key, value, description, updated_at)
-        VALUES (%s, %s, %s, now())
-        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()
-        RETURNING *
-    """, [req.key, db.Json(req.value),
-          runtime_config.DESCRIPTIONS.get(req.key, "")], returning=True)
-    runtime_config.clear()
-    return ok({"flags": runtime_config.snapshot(), "row": rows[0] if rows else None})
 
 
 @router.get("/counts")

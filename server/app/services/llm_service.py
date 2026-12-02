@@ -179,6 +179,12 @@ def save_task(payload: dict) -> Optional[dict]:
     return rows[0] if rows else None
 
 
+def delete_task(tid: int) -> bool:
+    """物理删除任务定义。"""
+    rows = db.execute("DELETE FROM gh_llm_task WHERE id = %s RETURNING id", [tid], returning=True)
+    return bool(rows)
+
+
 def _cap(n, default: int) -> int:
     """统一上限:任何选仓都必须带 LIMIT 且不得突破 HARD_MAX_BATCH —— 防「全库扫描」。"""
     return max(1, min(as_int(n, default) or default, HARD_MAX_BATCH))

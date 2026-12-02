@@ -20,13 +20,13 @@ log = logging.getLogger("ghradar.scheduler")
 # 需要 GitHub Token 的「同步类」任务(用户 2026-10 口径):
 #   **没 token 也必须能跑** —— 服务/页面/库里的 SQL 数据全部照常展示,
 #   只是这些任务不执行或立即跳过, 不报错、不刷屏, 由页面顶栏提示去配 token。
-TOKEN_TASKS = ("collect_detail", "collect_history", "backfill")
+TOKEN_TASKS = ("collect_detail", "collect_history")
 
 # 「会改动页面数据」的任务：只有它们收尾才清缓存并重建预热。
 # ⚠️ 2026-11-11 实测踩坑：watch_check 每 600s 跑一次，原先"任何任务结束都清缓存"
 #    导致每小时预热的结果每 10 分钟就被打掉 → 缓存永远 MISS。这里必须白名单化。
 CACHE_DIRTY_TASKS = ("collect_detail", "collect_history", "rollup", "daily_rank",
-                     "weekly_rank", "backfill", "weekly_honor")
+                     "weekly_rank", "weekly_honor")
 
 
 def _naive_local(dt: Optional[datetime]) -> Optional[datetime]:
@@ -46,6 +46,25 @@ def _setting(key: str, default=None):
     return v
 
 
+def _set_int(key: str, default: int, lo: int = 1, hi: int = 5000) -> int:
+    """读页面配置的整数参数并夹到合法区间；配置缺失/非法时用默认值。
+    调度任务与页面输入框共用同一套 key，保证「页面改的 = 后端跑的」。"""
+    try:
+        v = _setting(key)
+        if v is None or isinstance(v, (dict, list, bool)):
+            return default
+        return max(lo, min(int(v), hi))
+    except (TypeError, ValueError):
+        return default
+
+
+def _set_bool(key: str, default: bool) -> bool:
+    v = _setting(key)
+    if v is None:
+        return default
+    return str(v).strip().lower() not in ("false", "0", "off", "no", "")
+
+
 class Scheduler:
     """简单 cron 式调度:每个任务一个 check 函数,返回是否到期。"""
 
@@ -62,33 +81,38 @@ class Scheduler:
 
     # ---------------- 任务定义 ----------------
     def _build_tasks(self) -> list[dict]:
+        """定向口径（用户 2026-12-03 定）：只有四条核心任务 + 后台维护。
+
+        核心：① 每日拉取 star 历史（采完立即重算当日/本周/本月，当前周每天跟着更新）
+              ② 每日榜单更新（日/周/月三榜快照）
+              ③ 每周榜单更新（12 周 gain 榜 + 封榜写荣誉）
+              ④ 补全项目基础信息 + 中文概要提取
+        后台维护：增量回填 / 关注提醒 / 缓存预热 —— 页面不单独成卡，避免干扰。
+        """
         return [
-            # daily_snapshot 已删(2026-10 用户定): 它的 delta 用「本快照 - 上一快照」算,
-            # 会把「上一条快照 stars=0」的仓算成「全部 star 都是当日新增」→ 假日增 8,796 万。
-            # star 历史唯一数据源 = 官方 stargazers/history, 由下面的 collect_history 任务负责。
-            {"name": "weekly_rank", "desc": "每周榜单计算(12 周 gain + 周/月 total/gain)",
-             "period": "每周一 " + cfg.WEEKLY_RANK_AT, "runner": self._weekly_rank},
-            {"name": "collect_detail", "desc": "补全仓库详情(limit 20)", "period": "每 86400s",
-             "runner": self._collect_detail},
-            {"name": "collect_history", "desc": "采集 star 历史(距上次 >1 天)", "period": "60s tick",
-             "runner": self._collect_history},
-            {"name": "watch_check", "desc": "检查关注提醒", "period": "每 600s", "runner": self._watch_check},
-            {"name": "rollup", "desc": "回填增量指标", "period": "每 86400s", "runner": self._rollup},
-            # AI 中文概要任务已从自动调度中移除(用户 2026-10 定: 禁止随意触发)。
-            # 需要时经 API 手动触发 llm_service.run_task, 不放进 cron。
-            {"name": "daily_rank", "desc": "每日刷新 周榜/月榜/总榜 三榜快照",
+            {"name": "collect_history", "group": "core",
+             "desc": "每日拉取 star 历史，采完立即重算当日 / 本周 / 本月",
+             "period": "每天一次", "runner": self._collect_history},
+            {"name": "daily_rank", "group": "core",
+             "desc": "每日更新日榜、当前周榜、当前月榜快照",
              "period": "每天 " + cfg.WEEKLY_RANK_AT, "runner": self._daily_rank},
-            {"name": "backfill", "desc": "缺口补全", "period": "每 86400s", "runner": self._backfill},
-            # ★2026-11-11 用户要求：每小时把「大屏 + 总榜 + 各周周榜 + 周期列表」重新算一遍
-            # 并写入内存缓存；前端因此不再自己轮询刷新（首页刷新机制已删除）。
-            {"name": "warm_cache", "desc": "每小时预热页面缓存(大屏/总榜/周榜)",
-             "period": "每 " + str(cfg.CACHE_WARM_INTERVAL_S) + "s", "runner": self._warm_cache},
-            # ★2026-11-11 用户要求：每周更新时把「刚封榜的那周」名次写进荣誉字段；
-            # 首次（库里一条都没有）由预热直接触发。
-            {"name": "weekly_honor", "desc": "封榜周榜 → 写入荣誉字段",
+            {"name": "weekly_rank", "group": "core",
+             "desc": "每周计算最近 12 周 gain 榜",
+             "period": "每周一 " + cfg.WEEKLY_RANK_AT, "runner": self._weekly_rank},
+            {"name": "weekly_honor", "group": "core",
+             "desc": "封榜周名次写入荣誉字段",
              "period": "每周一 " + cfg.WEEKLY_RANK_AT, "runner": self._weekly_honor},
-            # daily_ch_increment 已删(2026-10 用户定): ClickHouse 是第二套源, 与官方
-            # stargazers/history 混写同一张 gh_repo_star_daily, 是「多套数据混用」的来源之一。
+            {"name": "collect_detail", "group": "core",
+             "desc": "补全贡献者 / 版本 / 发布时间，并生成中文概要",
+             "period": "每天一次", "runner": self._collect_detail},
+            {"name": "rollup", "group": "bg",
+             "desc": "回填 star_gain_1d / 7d / 30d / 60d",
+             "period": "每 86400s", "runner": self._rollup},
+            {"name": "watch_check", "group": "bg",
+             "desc": "检查关注提醒", "period": "每 600s", "runner": self._watch_check},
+            {"name": "warm_cache", "group": "bg",
+             "desc": "预热页面查询缓存",
+             "period": "每 " + str(cfg.CACHE_WARM_INTERVAL_S) + "s", "runner": self._warm_cache},
         ]
 
     # ---------------- 生命周期 ----------------
@@ -114,7 +138,7 @@ class Scheduler:
         # last_run 本来就只在内存、重启即丢, 这里按各自间隔回拨成「已到期」,
         # 让任务在启动后的后续 tick 正常补跑; 跨重启的持久化由 _log_run 写 gh_job_log 完成。
         now = datetime.now()
-        interval = {"collect_history": 3600, "watch_check": 600,
+        interval = {"collect_history": 86400, "watch_check": 600,
                     # 启动时已由 lifespan 触发一次 boot 预热，这里按预热周期回拨，
                     # 避免重启后又立刻重复预热一遍（2026-11-11）
                     "warm_cache": max(60, int(cfg.CACHE_WARM_INTERVAL_S))}
@@ -180,7 +204,8 @@ class Scheduler:
         if name == "watch_check":
             return self._every(last, now, 600)
         if name == "collect_history":
-            return self._every(last, now, 3600)
+            # 每天一轮：采完全池 + 重算当日/本周/本月，当前周的数据每天跟着更新。
+            return self._every(last, now, 86400)
         if name == "warm_cache":
             # 预热周期（用户要求「每小时缓存下最新的」）
             return self._every(last, now, max(60, int(cfg.CACHE_WARM_INTERVAL_S)))
@@ -188,7 +213,7 @@ class Scheduler:
             if now.weekday() != 0:      # 周一（本周榜单封榜后回填荣誉）
                 return False
             return self._at_daily(last, now, cfg.WEEKLY_RANK_AT)
-        # collect_detail / rollup / ai_summary / backfill:每 86400s
+        # collect_detail / rollup:每 86400s
         return self._every(last, now, 86400)
 
     @staticmethod
@@ -279,6 +304,37 @@ class Scheduler:
         return {"ok": started, "task": name,
                 "message": "已触发" if started else "该任务正在运行中"}
 
+    def _next_run(self, period: str, last_run: Optional[datetime]) -> Optional[str]:
+        """按周期字符串推算下次执行时间（页面展示用，不改调度行为）。"""
+        import re
+        now = datetime.now()
+        m = re.match(r"^每天 (\d{2}):(\d{2})$", period)
+        if m:
+            nxt = now.replace(hour=int(m.group(1)), minute=int(m.group(2)),
+                              second=0, microsecond=0)
+            if nxt <= now:
+                nxt += timedelta(days=1)
+            return nxt.isoformat()
+        m = re.match(r"^每周([一二三四五六日]) (\d{2}):(\d{2})$", period)
+        if m:
+            wd = {"一": 0, "二": 1, "三": 2, "四": 3, "五": 4, "六": 5, "日": 6}[m.group(1)]
+            nxt = now.replace(hour=int(m.group(2)), minute=int(m.group(3)),
+                              second=0, microsecond=0)
+            ahead = (wd - now.weekday()) % 7
+            if ahead == 0 and nxt <= now:
+                ahead = 7
+            nxt += timedelta(days=ahead)
+            return nxt.isoformat()
+        m = re.search(r"(\d+)\s*s", period)
+        if m:
+            sec = int(m.group(1))
+            base = last_run or now
+            nxt = base + timedelta(seconds=sec)
+            if nxt < now:
+                nxt = now + timedelta(seconds=sec)
+            return nxt.isoformat()
+        return None
+
     def status(self) -> list[dict]:
         with self._lock:
             running = set(self._running)
@@ -288,7 +344,10 @@ class Scheduler:
             "running": t["name"] in running,
             "last_run_at": (self.last_run.get(t["name"]).isoformat()
                             if self.last_run.get(t["name"]) else None),
+            "next_run_at": self._next_run(t["period"], self.last_run.get(t["name"])),
             "last_result": self.last_result.get(t["name"]),
+            "group": t.get("group", "bg"),
+            "stats": self._last_stats.get(t["name"]) or {},
             "needs_token": t["name"] in TOKEN_TASKS,
             "token_ready": token_ready,
         } for t in self.tasks]
@@ -335,18 +394,49 @@ class Scheduler:
         return {"computed": computed, "weeks": len(weeks)}
 
     def _collect_detail(self) -> dict:
+        """补全项目基础信息 + 中文概要提取（同一个每日任务里闭环，页面只有一张卡）。"""
         from ..collectors import repo_collector
-        return repo_collector.collect_details(limit=20, only_missing=True, concurrency=4)
+        from . import llm_service
+        limit = _set_int("collect.detail_limit", 200, 1, 2000)
+        conc = _set_int("collect.detail_concurrency", 4, 1, 20)
+        out: dict = {"detail": repo_collector.collect_details(
+            limit=limit, only_missing=True, concurrency=conc)}
+        if _set_bool("collect.ai_enabled", True):
+            ai_limit = _set_int("collect.ai_limit", 300, 1, 2000)
+            try:
+                out["ai"] = llm_service.run_task("repo_ai_summary", limit=ai_limit,
+                                                 group_size=15, concurrency=10,
+                                                 allow_overwrite=False)
+            except Exception as e:  # noqa: BLE001
+                out["ai"] = {"error": str(e)}
+                log.warning("中文概要提取失败", exc_info=True)
+        d = out.get("detail") or {}
+        a = out.get("ai") or {}
+        return {"ok": as_int(d.get("ok"), 0) + as_int(a.get("processed"), 0),
+                "failed": as_int(d.get("failed"), 0),
+                "total": as_int(d.get("total"), 0),
+                "detail": d, "ai": a}
 
     def _collect_history(self) -> dict:
         from ..collectors import history_collector
-        # 距上次 >1 天才拉;>2 天立即拉
+        # 每天一轮（日历史只保留最新一天增量的语义，重采窗口固定 1 天，不再暴露 7 天参数）
         last = _naive_local(job_service.last_run_at("collect_history"))
         if last is not None:
             days = (datetime.now() - last).total_seconds() / 86400
             if days < 1:
                 return {"skipped": True, "reason": f"距上次 {days:.2f} 天,未到 1 天"}
-        return history_collector.collect_history(limit=2000, concurrency=3, refresh_after_days=1)
+        limit = _set_int("collect.history_limit", 2000, 1, 2000)
+        conc = _set_int("collect.history_concurrency", 3, 1, 20)
+        res = history_collector.collect_history(limit=limit, concurrency=conc,
+                                                refresh_after_days=1)
+        # 采完立刻把「今日 / 本周 / 本月」快照重算一遍：当前周的数据每天都能跟着更新，
+        # 页面不必等次日 01:00 的 daily_rank。
+        try:
+            if isinstance(res, dict) and res.get("ok"):
+                res["periods"] = self._daily_rank()
+        except Exception:  # noqa: BLE001
+            log.warning("采集后重算当前周期快照失败", exc_info=True)
+        return res
 
     def _watch_check(self) -> dict:
         from . import watch_service
@@ -355,20 +445,6 @@ class Scheduler:
     def _rollup(self) -> dict:
         from . import facts_service
         return facts_service.rollup_gains()
-
-    def _ai_summary(self) -> dict:
-        from . import llm_service
-        return llm_service.run_task("repo_ai_summary", limit=300, group_size=15,
-                                    concurrency=10, allow_overwrite=False)
-
-    def _ai_month_top(self) -> dict:
-        from . import llm_service
-        return llm_service.run_task("repo_ai_summary", limit=2000, group_size=20,
-                                    concurrency=10, allow_overwrite=True)
-
-    def _backfill(self) -> dict:
-        from . import backfill_service
-        return backfill_service.run_round()
 
     def _warm_cache(self) -> dict:
         """每小时预热（用户要求：数据不刷新，每小时缓存下最新的）。"""

@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="/web/img/favicon.svg">
+<title>GITHUB 飙升雷达 · 项目详情</title>
+<link rel="stylesheet" href="/web/vendor/element-plus.css">
+<link rel="stylesheet" href="/web/css/app.css">
+</head>
+<body>
+<div id="app" v-cloak>
+  <radar-topbar active=""></radar-topbar>
+  <div class="wrap">
+    <div v-if="err" class="err-bar">{{ err }}</div>
+    <div v-if="!repo && !err" class="muted center" style="padding:40px">加载中…</div>
+
+    <template v-if="repo">
+      <!-- ===== 头部 ===== -->
+      <div class="panel mb8">
+        <div class="detail-head">
+          <div style="flex:1;min-width:320px">
+            <h1>{{ repo.full_name }}
+              <span v-if="repo.is_major" class="pill major">知名</span>
+              <span v-if="repo.is_archived" class="pill">已归档</span>
+            </h1>
+            <div class="txt2" style="line-height:1.7">{{ repo.description || '（无官方简介）' }}</div>
+            <div class="chips mt8">
+              <span class="pill">{{ repo.lang || '未标注' }}</span>
+              <span v-if="repo.license_spdx" class="pill">{{ repo.license_spdx }}</span>
+              <span v-if="repo.latest_version" class="pill">{{ repo.latest_version }}</span>
+              <span v-if="repo.default_branch" class="pill">{{ repo.default_branch }}</span>
+              <span v-for="t in (repo.topics||[]).slice(0,8)" :key="t" class="pill">{{ t }}</span>
+            </div>
+          </div>
+          <div class="detail-metrics">
+            <div class="m"><div class="k">star</div><div class="v">{{ fmt(repo.stars) }}</div></div>
+            <div class="m"><div class="k">fork</div><div class="v">{{ fmt(repo.forks) }}</div></div>
+            <div class="m"><div class="k">参与者</div><div class="v">{{ fmt(repo.contributors_count) }}</div></div>
+            <div class="m"><div class="k">最后更新</div><div class="v" style="font-size:14px">{{ dateOnly(repo.repo_updated_at||repo.repo_pushed_at) }}</div></div>
+            <div class="m"><div class="k">最近发布</div><div class="v" style="font-size:14px">{{ dateOnly(repo.latest_release_at) }}</div></div>
+          </div>
+        </div>
+        <div class="toolbar mt12">
+          <a class="el-button el-button--small" :href="'https://github.com/'+repo.full_name"
+             target="_blank" rel="noopener">GitHub↗</a>
+          <template v-if="auth.isAdmin">
+            <el-button :loading="busy.detail" @click="refreshDetail">补全详情</el-button>
+            <el-button :loading="busy.hist" @click="refreshHistory">采集 star 历史</el-button>
+            <el-button type="primary" :loading="busy.ai" @click="genSummary">用模型生成项目概要</el-button>
+            <el-button :type="repo.watch&&repo.watch.id?'danger':'success'"
+                       @click="toggleWatch">
+              {{ repo.watch && repo.watch.id ? '取消关注' : '关注' }}</el-button>
+          </template>
+          <el-button @click="pick">换一个项目…</el-button>
+        </div>
+      </div>
+
+      <!-- ===== 指标卡 ===== -->
+      <div class="kpis mb8" style="grid-template-columns:repeat(5,1fr)">
+        <div class="kpi c1"><div class="label">7 天新增</div><div class="val">+{{ fmt(repo.star_gain_7d) }}</div></div>
+        <div class="kpi c2"><div class="label">30 天新增</div><div class="val">+{{ fmt(repo.star_gain_30d) }}</div></div>
+        <div class="kpi c3"><div class="label">60 天新增</div><div class="val">+{{ fmt(repo.star_gain_60d) }}</div></div>
+        <div class="kpi c4"><div class="label">日均增速</div><div class="val">{{ repo.daily_velocity || 0 }}</div></div>
+        <div class="kpi c1"><div class="label">事实库 7 天</div><div class="val">+{{ fmt(repo.gain_7d_fact) }}</div></div>
+      </div>
+
+      <div class="grid-2 mb8">
+        <div class="panel">
+          <h3><i class="bar"></i>项目概要（AI 优先）</h3>
+          <div class="summary-box">{{ repo.ai_summary || repo.summary || '暂无概要 — 可点上方「用模型生成项目概要」' }}</div>
+        </div>
+        <div class="panel">
+          <h3><i class="bar"></i>版本迭代备注</h3>
+          <div class="summary-box">{{ repo.version_note || '暂无版本备注' }}</div>
+        </div>
+      </div>
+
+      <div class="panel mb8">
+        <h3><i class="bar"></i>每周新增（柱）+ 累计（线）</h3>
+        <div id="chart-weekly" class="h300"></div>
+      </div>
+
+      <div class="panel mb8">
+        <h3><i class="bar"></i>每日新增（正绿 / 负红）</h3>
+        <div id="chart-daily" class="h260"></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="panel">
+          <h3><i class="bar"></i>参与者 Top 20</h3>
+          <div class="rank-list">
+            <div v-for="(c,i) in repo.contributors" :key="c.login" class="rank-row">
+              <div class="no">{{ i+1 }}</div>
+              <div class="name" style="grid-column:2/4">{{ c.login }}
+                <span class="muted">· {{ fmt(c.contributions) }} 次提交</span></div>
+            </div>
+            <div v-if="!(repo.contributors||[]).length" class="muted center" style="padding:12px">
+              暂无参与者数据（点「补全详情」采集）</div>
+          </div>
+        </div>
+        <div class="panel">
+          <h3><i class="bar"></i>版本迭代</h3>
+          <div class="rank-list">
+            <div v-for="r in repo.releases" :key="r.tag_name" class="rank-row">
+              <div class="no"><span class="pill">{{ r.tag_name }}</span></div>
+              <div class="name" style="grid-column:2/4">{{ r.name || '—' }}
+                <div class="sub">{{ dateOnly(r.published_at) }}</div></div>
+            </div>
+            <div v-if="!(repo.releases||[]).length" class="muted center" style="padding:12px">
+              暂无版本记录（点「补全详情」采集）</div>
+          </div>
+        </div>
+      </div>
+    </template>
+  </div>
+</div>
+
+<script src="/web/vendor/vue.global.prod.js"></script>
+<script src="/web/vendor/element-plus.full.min.js"></script>
+<script src="/web/vendor/echarts.min.js"></script>
+<script src="/web/js/app-common.js"></script>
+<script src="/web/js/detail.js"></script>
+</body>
+</html>

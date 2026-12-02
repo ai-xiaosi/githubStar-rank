@@ -46,3 +46,9 @@ docs/sql/35-*.sql
 
 # ---- 内部代理文档(含容器名/端口/卷拓扑, 不对外公开) ----
 AGENTS.md
+
+# ---- 配置数据 / 运行数据（只同步结构，不同步数据）----
+docs/sql/10-config.sql
+docs/sql/25-watch.sql
+# 本地备份副本
+*.bak.*
