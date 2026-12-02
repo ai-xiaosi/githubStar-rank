@@ -58,7 +58,7 @@ GitHub 每天都在冒新项目，但「**最近谁在涨**」这件事没有现
 
 ## 三、上周飙升 TOP 50（2026-W48）
 
-> 口径：**周榜 star 净增排名**，取本库 `gh_rank_snapshot` 的 `week / 2026-W48`（2026-11-23 ~ 2026-11-29）gain 榜前 50 名。增量来自 GitHub 官方 stargazers 历史，不是本地两次快照相减。本段由 `scripts/biweekly_doc_sync.sh` 每 14 天自动重写。
+> 口径：**周榜 star 净增排名**，取本库 `gh_rank_snapshot` 的 `week / 2026-W48`（2026-11-23 ~ 2026-11-29）gain 榜前 50 名。增量来自 GitHub 官方 stargazers 历史，不是本地两次快照相减。本段由 `scripts/weekly_doc_sync.sh` 每周自动重写。
 
 | # | 项目 | 语言 | 协议 | 本周新增 |
 |---|---|---|---|---|

@@ -2,7 +2,7 @@
 
 > 归档目录：每期一份 Top100 明细（排名 / 仓库 / 语言 / 协议 / 本期新增）。全部期次的入口同时汇总在项目根 [`README.md`](../README.md#八排名文档索引)。
 
-> 自动同步：`scripts/biweekly_doc_sync.sh` + systemd user timer `ghradar-doc-sync.timer`，每 14 天重生成一次并提交到 GitHub。
+> 自动同步：`scripts/biweekly_doc_sync.sh` + systemd user timer `ghradar-doc-sync.timer`，每周重生成一次并提交到 GitHub。
 
 ## 周榜（最新在前）
 
