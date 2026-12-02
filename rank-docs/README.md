@@ -2,14 +2,18 @@
 
 > 归档目录：每期一份 Top100 明细（排名 / 仓库 / 语言 / 协议 / 本期新增）。全部期次的入口同时汇总在项目根 [`README.md`](../README.md#八排名文档索引)。
 
+> 自动同步：`scripts/biweekly_doc_sync.sh` + systemd user timer `ghradar-doc-sync.timer`，每 14 天重生成一次并提交到 GitHub。
+
 ## 周榜（最新在前）
 
+- [2026-W49](week/2026-W49.md)
+- [2026-W48](week/2026-W48.md)
 - [2026-W47](week/2026-W47.md)
 - [2026-W46](week/2026-W46.md)
 - [2026-W45](week/2026-W45.md)
 - [2026-W44](week/2026-W44.md)
-- [2026-W43](week/2026-W43.md)（数据不全，仅 19 条）
-- [2026-W42](week/2026-W42.md)（数据不全，仅 19 条）
+- [2026-W43](week/2026-W43.md)
+- [2026-W42](week/2026-W42.md)
 - [2026-W41](week/2026-W41.md)
 - [2026-W40](week/2026-W40.md)
 - [2026-W24](week/2026-W24.md)
