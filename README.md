@@ -56,62 +56,62 @@ GitHub 每天都在冒新项目，但「**最近谁在涨**」这件事没有现
 
 ---
 
-## 三、上周飙升 TOP 50（2026-W50）
+## 三、上周飙升 TOP 50（2026-W51）
 
-> 口径：**周榜 star 净增排名**，取本库 `gh_rank_snapshot` 的 `week / 2026-W50`（2026-12-07 ~ 2026-12-13）gain 榜前 50 名。增量来自 GitHub 官方 stargazers 历史，不是本地两次快照相减。本段由 `scripts/weekly_doc_sync.sh` 每周自动重写。
+> 口径：**周榜 star 净增排名**，取本库 `gh_rank_snapshot` 的 `week / 2026-W51`（2026-12-14 ~ 2026-12-20）gain 榜前 50 名。增量来自 GitHub 官方 stargazers 历史，不是本地两次快照相减。本段由 `scripts/weekly_doc_sync.sh` 每周自动重写。
 
 | # | 项目 | 语言 | 协议 | 本周新增 |
 |---|---|---|---|---|
-| 1 | [`stablyai/orca`](https://github.com/stablyai/orca) | TypeScript | MIT | +16,830 |
-| 2 | [`vectorize-io/hindsight`](https://github.com/vectorize-io/hindsight) | Python | MIT | +6,997 |
-| 3 | [`pingdotgg/t3code`](https://github.com/pingdotgg/t3code) | TypeScript | MIT | +6,929 |
-| 4 | [`DietrichGebert/ponytail`](https://github.com/DietrichGebert/ponytail) | JavaScript | MIT | +4,763 |
-| 5 | [`tt-a1i/archify`](https://github.com/tt-a1i/archify) | JavaScript | MIT | +4,456 |
-| 6 | [`mattpocock/skills`](https://github.com/mattpocock/skills) | Shell | MIT | +4,448 |
-| 7 | [`affaan-m/ECC`](https://github.com/affaan-m/ECC) | JavaScript | MIT | +4,294 |
-| 8 | [`VoltAgent/awesome-design-md`](https://github.com/VoltAgent/awesome-design-md) | — | MIT | +3,679 |
-| 9 | [`cloudflare/security-audit-skill`](https://github.com/cloudflare/security-audit-skill) | JavaScript | MIT | +3,561 |
-| 10 | [`thesysdev/openui`](https://github.com/thesysdev/openui) | TypeScript | MIT | +3,462 |
-| 11 | [`sindresorhus/awesome`](https://github.com/sindresorhus/awesome) | — | CC0-1.0 | +3,204 |
-| 12 | [`heygen-com/hyperframes`](https://github.com/heygen-com/hyperframes) | TypeScript | Apache-2.0 | +3,203 |
-| 13 | [`mksglu/context-mode`](https://github.com/mksglu/context-mode) | TypeScript | Other | +3,114 |
-| 14 | [`obra/superpowers`](https://github.com/obra/superpowers) | Shell | MIT | +3,059 |
-| 15 | [`nextlevelbuilder/ui-ux-pro-max-skill`](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) | Python | MIT | +3,044 |
-| 16 | [`lukasz-madon/awesome-remote-job`](https://github.com/lukasz-madon/awesome-remote-job) | — | — | +2,859 |
-| 17 | [`pbakaus/impeccable`](https://github.com/pbakaus/impeccable) | JavaScript | Apache-2.0 | +2,765 |
-| 18 | [`deepseek-ai/deepseek-harness`](https://github.com/deepseek-ai/deepseek-harness) | TypeScript | MIT | +2,628 |
-| 19 | [`NousResearch/hermes-agent`](https://github.com/NousResearch/hermes-agent) | Python | MIT | +2,583 |
-| 20 | [`Graphify-Labs/graphify`](https://github.com/Graphify-Labs/graphify) | Python | Apache-2.0 | +2,472 |
-| 21 | [`mvanhorn/last30days-skill`](https://github.com/mvanhorn/last30days-skill) | Python | MIT | +2,360 |
-| 22 | [`Leonxlnx/taste-skill`](https://github.com/Leonxlnx/taste-skill) | JavaScript | MIT | +2,325 |
-| 23 | [`anthropics/skills`](https://github.com/anthropics/skills) | Python | — | +2,312 |
-| 24 | [`Panniantong/Agent-Reach`](https://github.com/Panniantong/Agent-Reach) | Python | MIT | +2,278 |
-| 25 | [`firecrawl/firecrawl`](https://github.com/firecrawl/firecrawl) | TypeScript | AGPL-3.0 | +2,259 |
-| 26 | [`blader/humanizer`](https://github.com/blader/humanizer) | Python | MIT | +2,232 |
-| 27 | [`debpalash/VoiceStudio`](https://github.com/debpalash/VoiceStudio) | Python | AGPL-3.0 | +2,129 |
-| 28 | [`koala73/worldmonitor`](https://github.com/koala73/worldmonitor) | TypeScript | AGPL-3.0 | +2,105 |
-| 29 | [`ChromeDevTools/chrome-devtools-mcp`](https://github.com/ChromeDevTools/chrome-devtools-mcp) | TypeScript | Apache-2.0 | +2,061 |
-| 30 | [`tashfeenahmed/freellmapi`](https://github.com/tashfeenahmed/freellmapi) | TypeScript | MIT | +2,007 |
-| 31 | [`unslothai/unsloth`](https://github.com/unslothai/unsloth) | Python | Apache-2.0 | +1,932 |
-| 32 | [`Nutlope/hallmark`](https://github.com/Nutlope/hallmark) | CSS | MIT | +1,912 |
-| 33 | [`awesome-selfhosted/awesome-selfhosted`](https://github.com/awesome-selfhosted/awesome-selfhosted) | — | Other | +1,859 |
-| 34 | [`cathrynlavery/diagram-design`](https://github.com/cathrynlavery/diagram-design) | HTML | MIT | +1,741 |
-| 35 | [`andrewyng/openworker`](https://github.com/andrewyng/openworker) | Python | MIT | +1,733 |
-| 36 | [`h4ckf0r0day/obscura`](https://github.com/h4ckf0r0day/obscura) | Rust | Apache-2.0 | +1,704 |
-| 37 | [`emilkowalski/skills`](https://github.com/emilkowalski/skills) | Markdown | MIT | +1,692 |
-| 38 | [`yt-dlp/yt-dlp`](https://github.com/yt-dlp/yt-dlp) | Python | Unlicense | +1,617 |
-| 39 | [`HKUDS/CLI-Anything`](https://github.com/HKUDS/CLI-Anything) | Python | Apache-2.0 | +1,459 |
-| 40 | [`dataelement/dsh-desktop`](https://github.com/dataelement/dsh-desktop) | TypeScript | MIT | +1,455 |
-| 41 | [`anomalyco/opencode`](https://github.com/anomalyco/opencode) | TypeScript | MIT | +1,422 |
-| 42 | [`vinta/awesome-python`](https://github.com/vinta/awesome-python) | Python | Other | +1,389 |
-| 43 | [`paperclipai/paperclip`](https://github.com/paperclipai/paperclip) | TypeScript | MIT | +1,379 |
-| 44 | [`rustdesk/rustdesk`](https://github.com/rustdesk/rustdesk) | Rust | AGPL-3.0 | +1,368 |
-| 45 | [`avelino/awesome-go`](https://github.com/avelino/awesome-go) | Go | MIT | +1,363 |
-| 46 | [`jackwener/OpenCLI`](https://github.com/jackwener/OpenCLI) | JavaScript | Apache-2.0 | +1,341 |
-| 47 | [`addyosmani/agent-skills`](https://github.com/addyosmani/agent-skills) | JavaScript | MIT | +1,340 |
-| 48 | [`codecrafters-io/build-your-own-x`](https://github.com/codecrafters-io/build-your-own-x) | Markdown | — | +1,337 |
-| 49 | [`hugohe3/ppt-master`](https://github.com/hugohe3/ppt-master) | Python | MIT | +1,336 |
-| 50 | [`521xueweihan/HelloGitHub`](https://github.com/521xueweihan/HelloGitHub) | Python | — | +1,329 |
+| 1 | [`stablyai/orca`](https://github.com/stablyai/orca) | TypeScript | MIT | +16,328 |
+| 2 | [`heygen-com/hyperframes`](https://github.com/heygen-com/hyperframes) | TypeScript | Apache-2.0 | +8,441 |
+| 3 | [`mattpocock/skills`](https://github.com/mattpocock/skills) | Shell | MIT | +6,800 |
+| 4 | [`pingdotgg/t3code`](https://github.com/pingdotgg/t3code) | TypeScript | MIT | +6,397 |
+| 5 | [`DietrichGebert/ponytail`](https://github.com/DietrichGebert/ponytail) | JavaScript | MIT | +4,388 |
+| 6 | [`shanraisshan/claude-code-best-practice`](https://github.com/shanraisshan/claude-code-best-practice) | HTML | MIT | +4,314 |
+| 7 | [`obra/superpowers`](https://github.com/obra/superpowers) | Shell | MIT | +3,721 |
+| 8 | [`mksglu/context-mode`](https://github.com/mksglu/context-mode) | TypeScript | Other | +3,451 |
+| 9 | [`debpalash/VoiceStudio`](https://github.com/debpalash/VoiceStudio) | Python | AGPL-3.0 | +3,368 |
+| 10 | [`deepseek-ai/deepseek-harness`](https://github.com/deepseek-ai/deepseek-harness) | TypeScript | MIT | +3,267 |
+| 11 | [`sindresorhus/awesome`](https://github.com/sindresorhus/awesome) | — | CC0-1.0 | +3,211 |
+| 12 | [`NousResearch/hermes-agent`](https://github.com/NousResearch/hermes-agent) | Python | MIT | +3,061 |
+| 13 | [`affaan-m/ECC`](https://github.com/affaan-m/ECC) | JavaScript | MIT | +2,898 |
+| 14 | [`VoltAgent/awesome-design-md`](https://github.com/VoltAgent/awesome-design-md) | — | MIT | +2,730 |
+| 15 | [`tt-a1i/archify`](https://github.com/tt-a1i/archify) | JavaScript | MIT | +2,699 |
+| 16 | [`vectorize-io/hindsight`](https://github.com/vectorize-io/hindsight) | Python | MIT | +2,557 |
+| 17 | [`Leonxlnx/taste-skill`](https://github.com/Leonxlnx/taste-skill) | JavaScript | MIT | +2,448 |
+| 18 | [`pbakaus/impeccable`](https://github.com/pbakaus/impeccable) | JavaScript | Apache-2.0 | +2,445 |
+| 19 | [`nextlevelbuilder/ui-ux-pro-max-skill`](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) | Python | MIT | +2,381 |
+| 20 | [`calesthio/OpenMontage`](https://github.com/calesthio/OpenMontage) | Python | AGPL-3.0 | +2,381 |
+| 21 | [`chen08209/FlClash`](https://github.com/chen08209/FlClash) | Dart | GPL-3.0 | +2,345 |
+| 22 | [`Graphify-Labs/graphify`](https://github.com/Graphify-Labs/graphify) | Python | Apache-2.0 | +2,292 |
+| 23 | [`Panniantong/Agent-Reach`](https://github.com/Panniantong/Agent-Reach) | Python | MIT | +2,246 |
+| 24 | [`anthropics/skills`](https://github.com/anthropics/skills) | Python | — | +2,211 |
+| 25 | [`blader/humanizer`](https://github.com/blader/humanizer) | Python | MIT | +2,196 |
+| 26 | [`firecrawl/firecrawl`](https://github.com/firecrawl/firecrawl) | TypeScript | AGPL-3.0 | +2,042 |
+| 27 | [`tashfeenahmed/freellmapi`](https://github.com/tashfeenahmed/freellmapi) | TypeScript | MIT | +2,008 |
+| 28 | [`awesome-selfhosted/awesome-selfhosted`](https://github.com/awesome-selfhosted/awesome-selfhosted) | — | Other | +1,965 |
+| 29 | [`commaai/openpilot`](https://github.com/commaai/openpilot) | Python | MIT | +1,886 |
+| 30 | [`anomalyco/opencode`](https://github.com/anomalyco/opencode) | TypeScript | MIT | +1,875 |
+| 31 | [`clash-verge-rev/clash-verge-rev`](https://github.com/clash-verge-rev/clash-verge-rev) | Rust | GPL-3.0 | +1,831 |
+| 32 | [`msitarzewski/agency-agents`](https://github.com/msitarzewski/agency-agents) | Shell | MIT | +1,816 |
+| 33 | [`cloudflare/security-audit-skill`](https://github.com/cloudflare/security-audit-skill) | JavaScript | MIT | +1,808 |
+| 34 | [`mvanhorn/last30days-skill`](https://github.com/mvanhorn/last30days-skill) | Python | MIT | +1,759 |
+| 35 | [`farion1231/cc-switch`](https://github.com/farion1231/cc-switch) | Rust | MIT | +1,732 |
+| 36 | [`Alishahryar1/free-claude-code`](https://github.com/Alishahryar1/free-claude-code) | Python | Other | +1,723 |
+| 37 | [`emilkowalski/skills`](https://github.com/emilkowalski/skills) | Markdown | MIT | +1,686 |
+| 38 | [`yt-dlp/yt-dlp`](https://github.com/yt-dlp/yt-dlp) | Python | Unlicense | +1,592 |
+| 39 | [`dataelement/dsh-desktop`](https://github.com/dataelement/dsh-desktop) | TypeScript | MIT | +1,583 |
+| 40 | [`521xueweihan/HelloGitHub`](https://github.com/521xueweihan/HelloGitHub) | Python | — | +1,551 |
+| 41 | [`paperclipai/paperclip`](https://github.com/paperclipai/paperclip) | TypeScript | MIT | +1,533 |
+| 42 | [`HKUDS/CLI-Anything`](https://github.com/HKUDS/CLI-Anything) | Python | Apache-2.0 | +1,496 |
+| 43 | [`Nutlope/hallmark`](https://github.com/Nutlope/hallmark) | CSS | MIT | +1,477 |
+| 44 | [`yikart/AiToEarn`](https://github.com/yikart/AiToEarn) | TypeScript | MIT | +1,416 |
+| 45 | [`0x4m4/hexstrike-ai`](https://github.com/0x4m4/hexstrike-ai) | Python | MIT | +1,378 |
+| 46 | [`koala73/worldmonitor`](https://github.com/koala73/worldmonitor) | TypeScript | AGPL-3.0 | +1,355 |
+| 47 | [`microsoft/markitdown`](https://github.com/microsoft/markitdown) | Python | MIT | +1,340 |
+| 48 | [`ahujasid/blender-mcp`](https://github.com/ahujasid/mcp-for-blender) | Python | MIT | +1,304 |
+| 49 | [`AlexsJones/llmfit`](https://github.com/AlexsJones/llmfit) | Rust | MIT | +1,303 |
+| 50 | [`KeygraphHQ/shannon`](https://github.com/KeygraphHQ/shannon) | TypeScript | AGPL-3.0 | +1,298 |
 
 > 榜单每天都在动，这里只是上周的切片。想看实时数据，直接上 <a href="https://git.ldquanyi.cn/" target="_blank" rel="noopener"><b>git.ldquanyi.cn</b></a>；历史各期明细见文末 [排名文档索引](#八排名文档索引)。
 ## 四、快速开始
@@ -195,6 +195,7 @@ githubStar-rank/
 
 ### 周榜（每周一更新，最新在前）
 
+- [2026-W52](rank-docs/week/2026-W52.md)
 - [2026-W51](rank-docs/week/2026-W51.md)
 - [2026-W50](rank-docs/week/2026-W50.md)
 - [2026-W49](rank-docs/week/2026-W49.md)
